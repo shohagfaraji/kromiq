@@ -1,56 +1,311 @@
 'use client';
-import { useMemo, useState } from 'react';
-import { CalendarDays, ChartNoAxesCombined, ClipboardList, Settings2, Users, WandSparkles, ArrowRight, CircleCheck, AlertCircle, Upload, ChevronLeft, ChevronRight } from 'lucide-react';
 
-type ParsedRow = { row: number; weekend_quota: number | null; l1_quota: number | null; l2_quota: number | null; name: string; role: string; leave_days: number[]; errors: string[] };
-type Member = { id: string; name: string; role: string; l1_quota: number; l2_quota: number; weekend_quota: number; leave_dates: string[]; active: boolean };
-type Day = { date: string; weekday: string; l1: string; l2: string; weekend: boolean };
+import { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  CalendarDays,
+  ChartNoAxesCombined,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  ClipboardList,
+  Settings2,
+  Users,
+  WandSparkles,
+} from 'lucide-react';
+
+type Day = {
+  date: string;
+  weekday: string;
+  l1: string;
+  l2: string;
+  weekend: boolean;
+};
 type PenaltyDetail = { description: string; penalty: number };
 type PenaltyCategory = { penalty: number; details: PenaltyDetail[] };
-type Result = { status: string; message: string; days: Day[]; validation_errors: string[]; solver_status?: string; hard_constraint_violations: string[]; quality_optimality_proven?: boolean; penalties?: { total: number; l1_spacing: PenaltyCategory; leave_proximity: PenaltyCategory } };
-const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-const weekdays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-function memberId(name: string) { return name.trim().toLocaleLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+type Result = {
+  status: string;
+  message: string;
+  days: Day[];
+  validation_errors: string[];
+  solver_status?: string;
+  hard_constraint_violations: string[];
+  quality_optimality_proven?: boolean;
+  penalties?: {
+    total: number;
+    l1_spacing: PenaltyCategory;
+    leave_proximity: PenaltyCategory;
+  };
+};
+type CalendarSelection = { people: string[]; weekdays: string[] };
+
+const monthNames = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const weekdays = ['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
+
+function defaultBangladeshPeriod() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(new Date());
+  const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
+  let year = part('year');
+  let month = part('month');
+  if (part('day') > 20) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return { year, month };
+}
+
 export default function Home() {
-  const today = new Date();
-  const [month, setMonth] = useState(today.getMonth() + 1);
-  const [year, setYear] = useState(today.getFullYear());
+  const initialPeriod = defaultBangladeshPeriod();
+  const [month, setMonth] = useState(initialPeriod.month);
+  const [year, setYear] = useState(initialPeriod.year);
   const [paste, setPaste] = useState('');
-  const [rows, setRows] = useState<ParsedRow[]>([]);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [view, setView] = useState<'calendar'|'table'>('calendar');
+  const [calendarSelection, setCalendarSelection] = useState<CalendarSelection>({ people: [], weekdays: [] });
   const [nav, setNav] = useState('Roster builder');
+
   const daysInMonth = new Date(year, month, 0).getDate();
-  const weekendCount = useMemo(() => Array.from({ length: daysInMonth }, (_, i) => new Date(year, month - 1, i + 1).getDay()).filter(d => d === 5 || d === 6).length, [year, month, daysInMonth]);
-  const rowErrors = rows.flatMap(r => r.errors.map(e => `Row ${r.row}: ${e}`));
-  const readyRows = rows.filter(r => r.name && r.l1_quota !== null && r.l2_quota !== null && r.weekend_quota !== null);
-  const members: Member[] = readyRows.map((r, index) => ({ id: `${memberId(r.name)}-${index}`, name: r.name, role: r.role ?? 'Custom', l1_quota: r.l1_quota!, l2_quota: r.l2_quota!, weekend_quota: r.weekend_quota!, leave_dates: r.leave_days.map(d => `${year}-${String(month).padStart(2,'0')}-${String(d).padStart(2,'0')}`), active: true }));
-  async function parse() {
-    setBusy(true); setNotice(''); setResult(null);
-    try { const res = await fetch('/api/parse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: paste, year, month }) }); const data = await res.json(); if (!res.ok) throw new Error(data.error ?? 'Could not parse input.'); setRows((data.rows ?? []).map((row: ParsedRow) => ({ ...row, role: 'Custom' }))); setNotice((data.rows?.length ?? 0) ? `Parsed ${data.rows.length} team member${data.rows.length === 1 ? '' : 's'}. Review the values before generating.` : 'No team rows found. Paste tab-separated Excel rows to get started.'); } catch (e) { setNotice(e instanceof Error ? e.message : 'Could not parse input.'); } finally { setBusy(false); }
+  const weekendCount = useMemo(
+    () => Array.from({ length: daysInMonth }, (_, index) =>
+      new Date(year, month - 1, index + 1).getDay(),
+    ).filter((weekday) => weekday === 5 || weekday === 6).length,
+    [year, month, daysInMonth],
+  );
+  const pastedRows = paste.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const firstCell = pastedRows[0]?.split(/\t|\s{2,}/)[0]?.trim().toLowerCase();
+  const hasHeader = ['weekendquota', 'weekend'].includes(firstCell ?? '');
+  const teamSize = Math.max(0, pastedRows.length - (hasHeader ? 1 : 0));
+  const firstWeekday = (new Date(year, month - 1, 1).getDay() - 5 + 7) % 7;
+  const periods = Array.from({ length: 13 * 12 }, (_, index) => {
+    const offset = index - 6 * 12;
+    const date = new Date(year, offset, 1);
+    return { year: date.getFullYear(), month: date.getMonth() + 1 };
+  });
+
+  function setPeriod(nextYear: number, nextMonth: number) {
+    setYear(nextYear);
+    setMonth(nextMonth);
+    setResult(null);
+    setNotice('');
   }
+
+  function moveMonth(offset: number) {
+    const next = new Date(year, month - 1 + offset, 1);
+    setPeriod(next.getFullYear(), next.getMonth() + 1);
+  }
+
+  function dutyClass(name: string, duty: 'l1' | 'l2') {
+    const selected = calendarSelection.people.includes(name);
+    const faded = calendarSelection.people.length > 0 && !selected;
+    return `duty-chip ${duty}${selected ? ' selected' : ''}${faded ? ' faded' : ''}`;
+  }
+
+  function togglePerson(name: string) {
+    setCalendarSelection((current) => ({
+      ...current,
+      people: current.people.includes(name)
+        ? current.people.filter((person) => person !== name)
+        : [...current.people, name],
+    }));
+  }
+
+  function toggleWeekday(day: string) {
+    setCalendarSelection((current) => ({
+      ...current,
+      weekdays: current.weekdays.includes(day)
+        ? current.weekdays.filter((weekday) => weekday !== day)
+        : [...current.weekdays, day],
+    }));
+  }
+
   async function generate() {
-    setBusy(true); setNotice('');
-    try { const res = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ year, month, members, weekend_weekdays: [4,5], time_limit_seconds: 10 }) }); const data = await res.json(); setResult(data); if (!res.ok) setNotice(data.message ?? 'Generation failed.'); } catch (e) { setNotice(e instanceof Error ? e.message : 'Generation failed.'); } finally { setBusy(false); }
+    setBusy(true);
+    setNotice('');
+    setResult(null);
+    try {
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: paste,
+          year,
+          month,
+          weekend_weekdays: [4, 5],
+          time_limit_seconds: 10,
+        }),
+      });
+      const data = await response.json() as Result;
+      setResult(data);
+      if (data.status === 'valid') setNotice(data.message);
+      else setNotice('');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Roster generation failed.');
+    } finally {
+      setBusy(false);
+    }
   }
-  const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7;
-  return <div className="layout">
-    <aside className="sidebar"><div className="brand"><span className="brandmark">k</span>kromiq</div><div className="navlabel">WORKSPACE</div>
-      {[['Roster builder',ClipboardList],['Team members',Users],['Workload analysis',ChartNoAxesCombined],['Preferences',Settings2]].map(([label,Icon]) => <div key={label as string} className={`navitem ${nav === label ? 'active' : ''}`} onClick={() => setNav(label as string)}><Icon size={16}/>{label as string}</div>)}
-      <div className="sidebottom">Monthly on-call planning<br/><span style={{color:'#adb5af'}}>Constraint-based scheduling</span></div>
-    </aside>
-    <main className="main"><div className="topline"><div><div className="eyebrow">Planning workspace</div><h1 className="heading">Monthly roster</h1><div className="subheading">Build a balanced on-call schedule with clear, enforceable rules.</div></div><div className="monthpick"><CalendarDays size={15}/><select value={month} onChange={e => {setMonth(Number(e.target.value));setRows([]);setResult(null)}}>{monthNames.map((m,i)=><option value={i+1} key={m}>{m}</option>)}</select><select value={year} onChange={e=>{setYear(Number(e.target.value));setRows([]);setResult(null)}}>{Array.from({length:9},(_,i)=>today.getFullYear()-2+i).map(y=><option key={y}>{y}</option>)}</select></div></div>
-      <section className="stats"><div className="stat"><div className="statlabel">TEAM MEMBERS</div><div className="statvalue">{members.length || '—'}</div><div className="statnote">Active in this roster</div></div><div className="stat"><div className="statlabel">L1 POSITIONS</div><div className="statvalue">{daysInMonth}</div><div className="statnote">One primary assignment per day</div></div><div className="stat"><div className="statlabel">L2 POSITIONS</div><div className="statvalue">{daysInMonth}</div><div className="statnote">One secondary assignment per day</div></div><div className="stat"><div className="statlabel">WEEKEND SLOTS</div><div className="statvalue">{weekendCount}</div><div className="statnote">Friday and Saturday L1 coverage</div></div></section>
-      <section className="panel"><div className="panelhead"><div><div className="paneltitle">Team input</div><div className="panelhint">Paste rows copied directly from your spreadsheet.</div></div><span className="pill">EXCEL READY</span></div><div className="panelbody"><div className="sectionrow"><span className="eyebrow">WEEKEND QUOTA · L1 QUOTA · L2 QUOTA · NAME · LEAVE DAYS</span><span className="pill">{monthNames[month-1]} {year}</span></div><textarea className="textarea" value={paste} onChange={e=>setPaste(e.target.value)} placeholder={'0\t5\t2\tAlex Morgan\t03 12 13\n1\t3\t2\tJamie Lee\t08 09'} aria-label="Paste team members"/><div className="hint">Columns: weekend quota, L1 quota, L2 quota, name, then leave day numbers. Tabs from Excel work directly. Leave the final column blank when there are no leave dates.</div><div className="actions"><button className="btn" onClick={parse} disabled={busy || !paste.trim()}><Upload size={14}/>{busy ? 'Working…' : 'Parse and preview'}</button>{rows.length > 0 && <button className="btn primary" onClick={generate} disabled={busy || rowErrors.length > 0 || members.length === 0}><WandSparkles size={14}/>{busy ? 'Solving roster…' : 'Generate valid roster'}<ArrowRight size={13}/></button>}</div>
-        {notice && <div className={result?.status === 'valid' ? 'successbox' : result?.status === 'invalid_input' || result?.status === 'infeasible' || notice.includes('not reachable') ? 'errorbox' : 'infobox'} style={{marginTop:14}}>{result?.status === 'valid' ? <CircleCheck size={15} style={{verticalAlign:'-3px',marginRight:6}}/> : null}{notice}</div>}
-      </div></section>
-      {rows.length > 0 && <section className="panel"><div className="panelhead"><div><div className="paneltitle">Parsed team preview</div><div className="panelhint">Check quota totals and row errors before solving.</div></div><span className={`pill`}>{members.reduce((n,m)=>n+m.l1_quota,0)} / {daysInMonth} L1 · {members.reduce((n,m)=>n+m.l2_quota,0)} / {daysInMonth} L2 · {members.reduce((n,m)=>n+m.weekend_quota,0)} / {weekendCount} weekend</span></div><div className="panelbody">{rowErrors.length > 0 && <div className="errorbox">{rowErrors.map((e,i)=><div key={i}><AlertCircle size={12} style={{verticalAlign:'-2px',marginRight:5}}/>{e}</div>)}</div>}<div className="scroll"><table className="membertable"><thead><tr><th>Name</th><th>Role</th><th>L1 quota</th><th>L2 quota</th><th>Weekend</th><th>Leave dates</th><th>Row</th></tr></thead><tbody>{rows.map((r,i)=><tr key={`${r.row}-${i}`}><td><input className="name" aria-label={`Member ${i+1} name`} value={r.name} onChange={e=>setRows(rows.map((x,j)=>j===i?{...x,name:e.target.value}:x))}/></td><td><select aria-label={`Role for ${r.name}`} value={r.role ?? 'Custom'} onChange={e=>setRows(rows.map((x,j)=>j===i?{...x,role:e.target.value}:x))}><option>Junior</option><option>Specialist</option><option>Senior</option><option>Manager</option><option>Custom</option></select></td><td><input type="number" min="0" value={r.l1_quota ?? ''} onChange={e=>setRows(rows.map((x,j)=>j===i?{...x,l1_quota:e.target.value===''?null:Number(e.target.value)}:x))}/></td><td><input type="number" min="0" value={r.l2_quota ?? ''} onChange={e=>setRows(rows.map((x,j)=>j===i?{...x,l2_quota:e.target.value===''?null:Number(e.target.value)}:x))}/></td><td><input type="number" min="0" value={r.weekend_quota ?? ''} onChange={e=>setRows(rows.map((x,j)=>j===i?{...x,weekend_quota:e.target.value===''?null:Number(e.target.value)}:x))}/></td><td><input aria-label={`Leave days for ${r.name}`} value={r.leave_days.join(', ')} placeholder="—" onChange={e=>{const tokens=e.target.value.split(/[,;\s]+/).filter(Boolean);setRows(rows.map((x,j)=>j===i?{...x,leave_days:tokens.filter(t=>/^\d+$/.test(t)).map(Number)}:x))}}/></td><td>#{r.row}</td></tr>)}</tbody></table></div></div></section>}
-      {result?.status === 'valid' && result.days.length > 0 && <><div className="sectionrow" style={{margin:'22px 2px 12px'}}><div><div className="paneltitle">Generated roster</div><div className="panelhint">Hard constraints checked · {result.quality_optimality_proven ? 'Quality optimum proven' : 'Best schedule found'} · exact quotas enforced</div></div><div className="actions"><button className={`btn ${view==='calendar'?'primary':''}`} onClick={()=>setView('calendar')}><CalendarDays size={14}/>Calendar</button><button className={`btn ${view==='table'?'primary':''}`} onClick={()=>setView('table')}><ClipboardList size={14}/>Table</button></div></div>
-        {view==='calendar' ? <section className="panel"><div className="panelbody" style={{paddingTop:16}}><div className="calendar">{weekdays.map(d=><div className="calhead" key={d}>{d}</div>)}{Array.from({length:firstWeekday},(_,i)=><div key={`blank-${i}`}/>)}{result.days.map(day=><div className={`calday ${day.weekend?'weekend':''}`} key={day.date}><div className="calnum">{Number(day.date.slice(-2))} · {day.weekday.slice(0,3)}</div><div className="assignment l1">L1 · {day.l1}</div><div className="assignment l2">L2 · {day.l2}</div></div>)}</div></div></section> : <section className="panel"><div className="resulttable"><table><thead><tr><th>Date</th><th>Day</th><th>L1 · Primary</th><th>L2 · Secondary</th></tr></thead><tbody>{result.days.map(d=><tr key={d.date}><td>{d.date}</td><td>{d.weekday}</td><td>{d.l1}</td><td>{d.l2}</td></tr>)}</tbody></table></div></section>}<section className="panel"><div className="panelhead"><div><div className="paneltitle">Schedule quality</div><div className="panelhint">Lower is better. Normalized L1 spacing is optimized before leave proximity.</div></div><span className="pill">TOTAL · {result.penalties?.total ?? 0}</span></div><div className="panelbody penaltycards">{([["L1 spacing", result.penalties?.l1_spacing], ["Leave proximity", result.penalties?.leave_proximity]] as const).map(([name, category])=><div className="penaltycard" key={name}><div className="sectionrow"><strong>{name}</strong><span className="pill">{category?.penalty ?? 0}</span></div>{category?.details.length ? category.details.map((detail,index)=><div className="penaltydetail" key={`${name}-${index}`}><span>{detail.description}</span><b>{detail.penalty}</b></div>) : <div className="panelhint">No penalty for this category.</div>}</div>)}</div></section></>}
-      {result && result.status !== 'valid' && <div className="errorbox"><strong>{result.status.replaceAll('_',' ')}</strong> · {result.message}{result.validation_errors?.map((e,i)=><div key={i}>• {e}</div>)}</div>}
-      <div className="footer">Kromiq scheduling engine · CP-SAT optimization · All dates use the selected calendar month</div>
-    </main>
-  </div>;
+
+  const qualityPanel = (
+    <section className="panel quality-panel">
+      <div className="panelhead">
+        <div><div className="paneltitle">Schedule quality</div><div className="panelhint">Lower is better. L1 spacing takes priority over leave proximity.</div></div>
+        <span className="pill">TOTAL · {result?.penalties?.total ?? '—'}</span>
+      </div>
+      {result?.penalties ? <div className="panelbody penaltycards">
+        {([
+          ['L1 spacing', result.penalties.l1_spacing],
+          ['Leave proximity', result.penalties.leave_proximity],
+        ] as const).map(([name, category]) => <div className="penaltycard" key={name}>
+          <div className="sectionrow"><strong>{name}</strong><span className="pill">{category.penalty}</span></div>
+          {category.details.length
+            ? category.details.map((detail, index) => <div className="penaltydetail" key={`${name}-${index}`}><span>{detail.description}</span><b>{detail.penalty}</b></div>)
+            : <div className="panelhint">No penalty for this category.</div>}
+        </div>)}
+      </div> : <div className="quality-empty">Generate a roster to see its score and penalty breakdown.</div>}
+    </section>
+  );
+
+  return (
+    <div className="layout">
+      <aside className="sidebar">
+        <div className="brand"><span className="brandmark">k</span>kromiq</div>
+        <div className="navlabel">WORKSPACE</div>
+        {[
+          ['Roster builder', ClipboardList],
+          ['Team members', Users],
+          ['Workload analysis', ChartNoAxesCombined],
+          ['Preferences', Settings2],
+        ].map(([label, Icon]) => (
+          <div
+            key={label as string}
+            className={`navitem ${nav === label ? 'active' : ''}`}
+            onClick={() => setNav(label as string)}
+          >
+            <Icon size={16} />{label as string}
+          </div>
+        ))}
+        <div className="sidebottom">Monthly on-call planning<br /><span style={{ color: '#adb5af' }}>Constraint-based scheduling</span></div>
+      </aside>
+
+      <main className="main">
+        <div className="topline">
+          <div>
+            <div className="eyebrow">Planning workspace</div>
+            <h1 className="heading">Monthly roster</h1>
+            <div className="subheading">Build a balanced on-call schedule with clear, enforceable rules.</div>
+          </div>
+          <div className="period-control">
+            <button className="btn period-arrow" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={16} /></button>
+            <label className="monthpick">
+              <CalendarDays size={15} />
+              <select
+                aria-label="Roster month"
+                value={`${year}-${String(month).padStart(2, '0')}`}
+                onChange={(event) => {
+                  const [nextYear, nextMonth] = event.target.value.split('-').map(Number);
+                  setPeriod(nextYear, nextMonth);
+                }}
+              >
+                {periods.map((period) => (
+                  <option key={`${period.year}-${period.month}`} value={`${period.year}-${String(period.month).padStart(2, '0')}`}>
+                    {monthNames[period.month - 1]} {period.year}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="btn period-arrow" aria-label="Next month" onClick={() => moveMonth(1)}><ChevronRight size={16} /></button>
+          </div>
+        </div>
+
+        <section className="stats">
+          <div className="stat"><div className="statlabel">TEAM MEMBERS</div><div className="statvalue">{teamSize || '—'}</div><div className="statnote">Rows in pasted input</div></div>
+          <div className="stat"><div className="statlabel">L1 POSITIONS</div><div className="statvalue">{daysInMonth}</div><div className="statnote">One primary assignment per day</div></div>
+          <div className="stat"><div className="statlabel">L2 POSITIONS</div><div className="statvalue">{daysInMonth}</div><div className="statnote">One secondary assignment per day</div></div>
+          <div className="stat"><div className="statlabel">WEEKEND SLOTS</div><div className="statvalue">{weekendCount}</div><div className="statnote">Friday and Saturday L1 coverage</div></div>
+        </section>
+
+        <div className="input-quality-grid">
+        <section className="panel">
+          <div className="panelhead">
+            <div><div className="paneltitle">Team input</div><div className="panelhint">Paste rows copied directly from your spreadsheet.</div></div>
+            <span className="pill">EXCEL READY</span>
+          </div>
+          <div className="panelbody">
+            <div className="sectionrow">
+              <span className="eyebrow">WEEKEND QUOTA · L1 QUOTA · L2 QUOTA · NAME · LEAVE DAYS</span>
+              <span className="pill">{monthNames[month - 1]} {year}</span>
+            </div>
+            <textarea
+              className="textarea"
+              rows={15}
+              value={paste}
+              onChange={(event) => setPaste(event.target.value)}
+              placeholder={'0\t5\t2\tAlex Morgan\t03 12 13\n1\t3\t2\tJamie Lee\t08 09'}
+              aria-label="Paste team members"
+            />
+            <div className="hint">Columns: weekend quota, L1 quota, L2 quota, name, then leave day numbers. Tabs from Excel work directly. Leave the final column blank when there are no leave dates.</div>
+            <div className="actions">
+              <button className="btn primary" onClick={generate} disabled={busy || !paste.trim()}>
+                <WandSparkles size={14} />{busy ? 'Generating roster…' : 'Generate roster'}<ArrowRight size={13} />
+              </button>
+            </div>
+            {notice && <div className={result?.status === 'valid' ? 'successbox' : 'errorbox'} style={{ marginTop: 14 }}>
+              {result?.status === 'valid' && <CircleCheck size={15} style={{ verticalAlign: '-3px', marginRight: 6 }} />}{notice}
+            </div>}
+          </div>
+        </section>
+        {qualityPanel}
+        </div>
+
+        {result?.status === 'valid' && result.days.length > 0 && <>
+          <div className="sectionrow" style={{ margin: '22px 2px 12px' }}>
+            <div>
+              <div className="paneltitle">Generated roster</div>
+              <div className="panelhint">Hard constraints checked · {result.quality_optimality_proven ? 'Quality optimum proven' : 'Best schedule found'} · exact quotas enforced</div>
+            </div>
+            <div className="duty-legend"><span className="legend-l1">L1 · Primary</span><span className="legend-l2">L2 · Secondary</span></div>
+          </div>
+          {(calendarSelection.people.length > 0 || calendarSelection.weekdays.length > 0) && <div className="selected-person"><span>
+            {calendarSelection.people.length > 0 && <>People: <strong>{calendarSelection.people.join(', ')}</strong></>}
+            {calendarSelection.people.length > 0 && calendarSelection.weekdays.length > 0 && ' · '}
+            {calendarSelection.weekdays.length > 0 && <>Days: <strong>{calendarSelection.weekdays.join(', ')}</strong></>}
+          </span><button className="btn" onClick={() => setCalendarSelection({ people: [], weekdays: [] })}>Clear highlights</button></div>}
+          <div className="resultgrid">
+            <section className="panel result-panel"><div className="panelhead"><div><div className="paneltitle">Calendar</div><div className="panelhint">Select a name to highlight it across both views.</div></div></div><div className="panelbody"><div className="calendar">
+              {weekdays.map((day) => <button className={`calhead ${calendarSelection.weekdays.includes(day) ? 'active' : ''}`} key={day} onClick={() => toggleWeekday(day)} aria-pressed={calendarSelection.weekdays.includes(day)}>{day}</button>)}
+              {Array.from({ length: firstWeekday }, (_, index) => <div className={`calendar-empty ${calendarSelection.weekdays.includes(weekdays[index]) ? 'day-col-selected' : ''}`} key={`blank-${index}`} />)}
+              {result.days.map((day) => <div className={`calday ${day.weekend ? 'weekend' : ''} ${calendarSelection.weekdays.includes(day.weekday.slice(0, 3)) ? 'day-col-selected' : ''}`} key={day.date}>
+                <div className="caldate">{Number(day.date.slice(-2))}</div>
+                <div className="calduties">
+                  <button className={dutyClass(day.l1, 'l1')} onClick={() => togglePerson(day.l1)} aria-label={`L1 primary: ${day.l1} on ${day.date}`}><b>L1</b><span>{day.l1}</span></button>
+                  <button className={dutyClass(day.l2, 'l2')} onClick={() => togglePerson(day.l2)} aria-label={`L2 secondary: ${day.l2} on ${day.date}`}><b>L2</b><span>{day.l2}</span></button>
+                </div>
+              </div>)}
+            </div></div></section>
+            <section className="panel result-panel"><div className="panelhead"><div><div className="paneltitle">Daily assignments</div><div className="panelhint">L1 and L2 are labeled separately for every day.</div></div></div><div className="resulttable"><table><thead><tr><th>Date</th><th>Day</th><th>L1</th><th>L2</th></tr></thead>
+              <tbody>{result.days.map((day) => <tr className={calendarSelection.weekdays.includes(day.weekday.slice(0, 3)) ? 'day-row-selected' : ''} key={day.date}><td>{day.date.slice(-2)}</td><td>{day.weekday.slice(0, 3)}</td><td><button className={dutyClass(day.l1, 'l1')} onClick={() => togglePerson(day.l1)}><b>L1</b><span>{day.l1}</span></button></td><td><button className={dutyClass(day.l2, 'l2')} onClick={() => togglePerson(day.l2)}><b>L2</b><span>{day.l2}</span></button></td></tr>)}</tbody>
+            </table></div></section>
+          </div>
+        </>}
+
+        {result && result.status !== 'valid' && <div className="errorbox">
+          <strong>{result.status.replaceAll('_', ' ')}</strong> · {result.message}
+          {result.validation_errors?.map((error, index) => <div key={index}>• {error}</div>)}
+        </div>}
+        <div className="footer">Kromiq scheduling engine · CP-SAT optimization · All dates use the selected calendar month</div>
+      </main>
+    </div>
+  );
 }

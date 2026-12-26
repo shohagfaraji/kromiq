@@ -23,13 +23,16 @@ def parse_team_paste(text: str, year: int, month: int) -> ParseResult:
     max_day = monthrange(year, month)[1]
     rows: list[ParsedRow] = []
     seen: dict[str, int] = {}
+    first_data_row = True
     for line_no, raw in enumerate(text.splitlines(), 1):
         if not raw.strip():
             continue
         fields = raw.split("\t") if "\t" in raw else re.split(r"\s{2,}", raw.strip())
         fields = [f.strip() for f in fields]
-        if line_no == 1 and len(fields) >= 3 and fields[0].casefold().replace(" ", "") in HEADER_WORDS:
+        if first_data_row and len(fields) >= 3 and fields[0].casefold().replace(" ", "") in HEADER_WORDS:
+            first_data_row = False
             continue
+        first_data_row = False
         row = ParsedRow(row=line_no)
         if len(fields) < 4:
             row.errors.append("Expected weekend quota, L1 quota, L2 quota, and a name.")
