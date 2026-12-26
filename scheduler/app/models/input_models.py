@@ -14,6 +14,7 @@ class Member(BaseModel):
     name: str = Field(min_length=1)
     role: Role = Role.CUSTOM
     l1_quota: int = Field(ge=0)
+    l2_quota: int = Field(ge=0)
     weekend_quota: int = Field(ge=0)
     leave_dates: list[date] = Field(default_factory=list)
     active: bool = True
@@ -25,6 +26,12 @@ class PreviousAssignment(BaseModel):
     l1: str | None = None
     l2: str | None = None
 
+class LeaveWeights(BaseModel):
+    l1_one_day: int = Field(default=10, ge=0)
+    l1_two_days: int = Field(default=2, ge=0)
+    l2_one_day: int = Field(default=10, ge=0)
+    l2_two_days: int = Field(default=2, ge=0)
+
 class GenerateRequest(BaseModel):
     year: int = Field(ge=1900, le=2200)
     month: int = Field(ge=1, le=12)
@@ -32,6 +39,7 @@ class GenerateRequest(BaseModel):
     weekend_weekdays: list[int] = Field(default_factory=lambda: [4, 5])
     time_limit_seconds: int = Field(default=10, ge=1, le=60)
     previous_assignments: list[PreviousAssignment] = Field(default_factory=list)
+    leave_weights: LeaveWeights = Field(default_factory=LeaveWeights)
 
     @model_validator(mode="after")
     def unique_members_and_dates(self):

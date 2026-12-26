@@ -46,6 +46,7 @@ def add_hard_constraints(model: cp_model.CpModel, request: GenerateRequest, l1, 
                     model.add(l2[p, d] == 0)
     for p, member in enumerate(active):
         model.add(sum(l1[p, d] for d in range(count)) == member.l1_quota)  # H8
+        model.add(sum(l2[p, d] for d in range(count)) == member.l2_quota)  # H2 exact L2 quota
         weekend_indices = [d for d, day in enumerate(dates) if day.weekday() in weekend_set]
         model.add(sum(l1[p, d] for d in weekend_indices) == member.weekend_quota)  # H9/H10
         if member.l2_minimum is not None:

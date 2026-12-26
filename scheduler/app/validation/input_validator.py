@@ -11,12 +11,17 @@ def validate_input(request: GenerateRequest) -> list[str]:
     errors: list[str] = []
     if sum(m.l1_quota for m in active) != days:
         errors.append(f"L1 quotas total {sum(m.l1_quota for m in active)}, but {days} daily L1 slots must be covered exactly.")
+    if sum(m.l2_quota for m in active) != days:
+        errors.append(f"L2 quotas total {sum(m.l2_quota for m in active)}, but {days} daily L2 slots must be covered exactly.")
     if sum(m.weekend_quota for m in active) != len(weekend_dates):
         errors.append(f"Weekend quotas total {sum(m.weekend_quota for m in active)}, but there are {len(weekend_dates)} weekend L1 slots. Exact quotas must cover every weekend date.")
     ids = {m.id for m in active}
     for m in active:
-        if m.l1_quota > days - len(m.leave_dates):
+        available_dates = sum(day not in m.leave_dates for day in calendar)
+        if m.l1_quota > available_dates:
             errors.append(f"{m.name}: L1 quota exceeds available non-leave dates.")
+        if m.l2_quota > available_dates:
+            errors.append(f"{m.name}: L2 quota exceeds available non-leave dates.")
         if m.weekend_quota > sum(d not in m.leave_dates for d in weekend_dates):
             errors.append(f"{m.name}: weekend quota exceeds available weekend dates after leave.")
         if m.l2_minimum is not None and m.l2_maximum is not None and m.l2_minimum > m.l2_maximum:

@@ -8,13 +8,19 @@ def request_28():
     # February 2027 has 28 days and 8 Fri/Sat slots. Quotas spread exactly.
     members = []
     for i in range(14):
-        members.append(Member(id=f'p{i}', name=f'Person {i}', l1_quota=2, weekend_quota=1 if i < 8 else 0))
+        members.append(Member(id=f'p{i}', name=f'Person {i}', l1_quota=2, l2_quota=2, weekend_quota=1 if i < 8 else 0))
     return GenerateRequest(year=2027, month=2, members=members)
 
 def test_global_quota_mismatch_blocks_generation():
     req = request_28()
     req.members[0].l1_quota = 1
     assert any('L1 quotas total' in error for error in validate_input(req))
+    assert generate_schedule(req).status == 'invalid_input'
+
+def test_l2_global_quota_mismatch_blocks_generation():
+    req = request_28()
+    req.members[0].l2_quota = 1
+    assert any('L2 quotas total' in error for error in validate_input(req))
     assert generate_schedule(req).status == 'invalid_input'
 
 def test_solver_output_passes_independent_hard_rule_validation():
@@ -25,6 +31,9 @@ def test_solver_output_passes_independent_hard_rule_validation():
     assignments = {d.date: (by_name[d.l1], by_name[d.l2]) for d in result.days}
     assert validate_roster(req, assignments) == []
     assert len(result.days) == 28
+    assert result.penalties is not None
+    assert result.penalties.total == result.penalties.l1_spacing.penalty + result.penalties.leave_proximity.penalty
+    assert isinstance(result.quality_optimality_proven, bool)
 
 def test_weekend_recovery_checks_actual_tuesday_and_wednesday():
     # A Saturday Feb 7 L1 blocks Tuesday Feb 10 and Wednesday Feb 11.

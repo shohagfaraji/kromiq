@@ -35,6 +35,7 @@ def validate_roster(request: GenerateRequest, assignments: dict[date, tuple[str,
     for m in active:
         if counts[m.id] != m.l1_quota: errors.append(f"{m.name}: L1 total {counts[m.id]} does not match quota {m.l1_quota} (H8).")
         if weekends[m.id] != m.weekend_quota: errors.append(f"{m.name}: weekend total {weekends[m.id]} does not match quota {m.weekend_quota} (H9).")
+        if l2_counts[m.id] != m.l2_quota: errors.append(f"{m.name}: L2 total {l2_counts[m.id]} does not match quota {m.l2_quota}.")
         if m.l2_minimum is not None and l2_counts[m.id] < m.l2_minimum: errors.append(f"{m.name}: L2 total is below minimum {m.l2_minimum}.")
         if m.l2_maximum is not None and l2_counts[m.id] > m.l2_maximum: errors.append(f"{m.name}: L2 total exceeds maximum {m.l2_maximum}.")
     for day, (person, _) in assignments.items():

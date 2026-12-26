@@ -7,6 +7,7 @@ class ParsedRow(BaseModel):
     row: int
     weekend_quota: int | None = None
     l1_quota: int | None = None
+    l2_quota: int | None = None
     name: str = ""
     leave_days: list[int] = []
     errors: list[str] = []
@@ -15,10 +16,10 @@ class ParseResult(BaseModel):
     rows: list[ParsedRow]
     errors: list[str] = []
 
-HEADER_WORDS = {"weekendquota", "l1quota", "name", "leavedates", "weekend", "l1"}
+HEADER_WORDS = {"weekendquota", "l1quota", "l2quota", "name", "leavedates", "weekend", "l1", "l2"}
 
 def parse_team_paste(text: str, year: int, month: int) -> ParseResult:
-    """Parse Excel rows: WeekendQuota, L1Quota, Name, then one or more leave day cells."""
+    """Parse Excel rows: WeekendQuota, L1Quota, L2Quota, Name, then leave day cells."""
     max_day = monthrange(year, month)[1]
     rows: list[ParsedRow] = []
     seen: dict[str, int] = {}
@@ -30,19 +31,19 @@ def parse_team_paste(text: str, year: int, month: int) -> ParseResult:
         if line_no == 1 and len(fields) >= 3 and fields[0].casefold().replace(" ", "") in HEADER_WORDS:
             continue
         row = ParsedRow(row=line_no)
-        if len(fields) < 3:
-            row.errors.append("Expected weekend quota, L1 quota, and a name.")
+        if len(fields) < 4:
+            row.errors.append("Expected weekend quota, L1 quota, L2 quota, and a name.")
             rows.append(row)
             continue
-        for idx, label in ((0, "Weekend quota"), (1, "L1 quota")):
+        for idx, label, field_name in ((0, "Weekend quota", "weekend_quota"), (1, "L1 quota", "l1_quota"), (2, "L2 quota", "l2_quota")):
             try:
                 value = int(fields[idx])
                 if value < 0:
                     raise ValueError
-                setattr(row, "weekend_quota" if idx == 0 else "l1_quota", value)
+                setattr(row, field_name, value)
             except ValueError:
                 row.errors.append(f"{label} must be a non-negative whole number.")
-        row.name = fields[2]
+        row.name = fields[3]
         if not row.name:
             row.errors.append("Name is required.")
         normalized = row.name.casefold()
@@ -51,7 +52,7 @@ def parse_team_paste(text: str, year: int, month: int) -> ParseResult:
         elif row.name:
             seen[normalized] = line_no
         leave_tokens = []
-        for cell in fields[3:]:
+        for cell in fields[4:]:
             leave_tokens.extend(t for t in re.split(r"[,;\s]+", cell) if t)
         for token in leave_tokens:
             if not token.isdigit():
