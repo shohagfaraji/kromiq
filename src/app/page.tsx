@@ -9,6 +9,7 @@ import {
   ChevronRight,
   CircleCheck,
   ClipboardList,
+  Copy,
   Settings2,
   Users,
   WandSparkles,
@@ -74,6 +75,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [calendarSelection, setCalendarSelection] = useState<CalendarSelection>({ people: [], weekdays: [] });
+  const [copied, setCopied] = useState(false);
   const [nav, setNav] = useState('Roster builder');
 
   const daysInMonth = new Date(year, month, 0).getDate();
@@ -128,6 +130,26 @@ export default function Home() {
         ? current.weekdays.filter((weekday) => weekday !== day)
         : [...current.weekdays, day],
     }));
+  }
+
+  async function copyRosterForExcel(days: Day[]) {
+    const lines = [
+      ['Date', 'Day', 'L1', 'L2'],
+      ...days.map((day) => [
+        `${year}-${String(month).padStart(2, '0')}-${day.date.slice(-2)}`,
+        day.weekday,
+        day.l1,
+        day.l2,
+      ]),
+    ];
+    const text = lines.map((line) => line.join('\t')).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setNotice('Could not copy the table. Allow clipboard access and try again.');
+    }
   }
 
   async function generate() {
@@ -281,11 +303,6 @@ export default function Home() {
             </div>
             <div className="duty-legend"><span className="legend-l1">L1 · Primary</span><span className="legend-l2">L2 · Secondary</span></div>
           </div>
-          {(calendarSelection.people.length > 0 || calendarSelection.weekdays.length > 0) && <div className="selected-person"><span>
-            {calendarSelection.people.length > 0 && <>People: <strong>{calendarSelection.people.join(', ')}</strong></>}
-            {calendarSelection.people.length > 0 && calendarSelection.weekdays.length > 0 && ' · '}
-            {calendarSelection.weekdays.length > 0 && <>Days: <strong>{calendarSelection.weekdays.join(', ')}</strong></>}
-          </span><button className="btn" onClick={() => setCalendarSelection({ people: [], weekdays: [] })}>Clear highlights</button></div>}
           <div className="resultgrid">
             <section className="panel result-panel"><div className="panelhead"><div><div className="paneltitle">Calendar</div><div className="panelhint">Select a name to highlight it across both views.</div></div></div><div className="panelbody"><div className="calendar">
               {weekdays.map((day) => <button className={`calhead ${calendarSelection.weekdays.includes(day) ? 'active' : ''}`} key={day} onClick={() => toggleWeekday(day)} aria-pressed={calendarSelection.weekdays.includes(day)}>{day}</button>)}
@@ -298,7 +315,7 @@ export default function Home() {
                 </div>
               </div>)}
             </div></div></section>
-            <section className="panel result-panel"><div className="panelhead"><div><div className="paneltitle">Daily assignments</div><div className="panelhint">L1 and L2 are labeled separately for every day.</div></div></div><div className="resulttable"><table><thead><tr><th>Date</th><th>Day</th><th>L1</th><th>L2</th></tr></thead>
+            <section className="panel result-panel"><div className="panelhead"><div><div className="paneltitle">Daily assignments</div><div className="panelhint">L1 and L2 are labeled separately for every day.</div></div><button className="btn copy-button" onClick={() => copyRosterForExcel(result.days)}><Copy size={14} />{copied ? 'Copied' : 'Copy for Excel'}</button></div><div className="resulttable"><table><thead><tr><th>Date</th><th>Day</th><th>L1</th><th>L2</th></tr></thead>
               <tbody>{result.days.map((day) => <tr className={calendarSelection.weekdays.includes(day.weekday.slice(0, 3)) ? 'day-row-selected' : ''} key={day.date}><td>{day.date.slice(-2)}</td><td>{day.weekday.slice(0, 3)}</td><td><button className={dutyClass(day.l1, 'l1')} onClick={() => togglePerson(day.l1)}><b>L1</b><span>{day.l1}</span></button></td><td><button className={dutyClass(day.l2, 'l2')} onClick={() => togglePerson(day.l2)}><b>L2</b><span>{day.l2}</span></button></td></tr>)}</tbody>
             </table></div></section>
           </div>
