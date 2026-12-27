@@ -146,8 +146,12 @@ export default function Home() {
           time_limit_seconds: 10,
         }),
       });
-      const data = await response.json() as Result;
-      setResult(data);
+      const data = await response.json() as Partial<Result>;
+      if (typeof data.status !== 'string' || typeof data.message !== 'string') {
+        setNotice('The scheduling service returned an unexpected response. Check the deployment logs.');
+        return;
+      }
+      setResult(data as Result);
       if (data.status === 'valid') setNotice(data.message);
       else setNotice('');
     } catch (error) {
@@ -269,7 +273,7 @@ export default function Home() {
         {qualityPanel}
         </div>
 
-        {result?.status === 'valid' && result.days.length > 0 && <>
+        {result?.status === 'valid' && result.days?.length > 0 && <>
           <div className="sectionrow" style={{ margin: '22px 2px 12px' }}>
             <div>
               <div className="paneltitle">Generated roster</div>
@@ -301,7 +305,7 @@ export default function Home() {
         </>}
 
         {result && result.status !== 'valid' && <div className="errorbox">
-          <strong>{result.status.replaceAll('_', ' ')}</strong> · {result.message}
+          <strong>{(result.status || 'request_error').replaceAll('_', ' ')}</strong> · {result.message || 'The scheduler request failed.'}
           {result.validation_errors?.map((error, index) => <div key={index}>• {error}</div>)}
         </div>}
         <div className="footer">Kromiq scheduling engine · CP-SAT optimization · All dates use the selected calendar month</div>
