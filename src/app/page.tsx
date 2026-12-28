@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowRight,
   CalendarDays,
@@ -9,6 +9,7 @@ import {
   CircleCheck,
   ClipboardList,
   Copy,
+  LoaderCircle,
   WandSparkles,
 } from 'lucide-react';
 
@@ -287,7 +288,7 @@ export default function Home() {
         <div><div className="paneltitle">Schedule quality</div><div className="panelhint">Lower is better. L1 spacing takes priority over leave proximity.</div></div>
         <span className="pill">TOTAL · {result?.penalties?.total ?? '—'}</span>
       </div>
-      {result?.penalties ? <div className="panelbody penaltycards">
+      {busy ? <div className="quality-loading" role="status"><LoaderCircle size={22} /><strong>Building your roster</strong><span>Checking coverage, quotas, and spacing.</span></div> : result?.penalties ? <div className="panelbody penaltycards">
         {([
           ['L1 spacing', result.penalties.l1_spacing],
           ['Leave proximity', result.penalties.leave_proximity],
@@ -312,8 +313,8 @@ export default function Home() {
 
       <main className="main">
         <>
-        <div className="input-quality-grid">
-        <section className="panel">
+        <div className="input-quality-grid" aria-busy={busy}>
+        <section className="panel input-panel">
           <div className="panelhead">
             <div><div className="paneltitle">{inputMode === 'generate' ? 'Team input' : 'Existing roster'}</div><div className="panelhint">{inputMode === 'generate' ? 'Paste team quotas copied from your spreadsheet.' : 'Paste the existing daily roster copied from Excel.'}</div></div>
             <div className="input-tools">
@@ -355,8 +356,10 @@ export default function Home() {
             />
             <div className="hint">{inputMode === 'generate' ? 'Columns: weekend quota, L1 quota, L2 quota, name, then leave day numbers. Tabs from Excel work directly. Leave the final column blank when there are no leave dates.' : 'Paste Date, Day, L1, and L2 columns. Tab-separated Excel rows and pipe-separated tables are supported.'}</div>
             <div className="actions">
-              <button className="btn primary" onClick={generate} disabled={busy || !paste.trim()}>
-                {inputMode === 'generate' && <WandSparkles size={14} />}{busy ? 'Generating roster…' : inputMode === 'generate' ? 'Generate roster' : 'View pasted roster'}<ArrowRight size={13} />
+              <button className="btn primary generate-button" onClick={generate} disabled={busy || !paste.trim()}>
+                {busy ? <LoaderCircle className="spin" size={15} /> : inputMode === 'generate' ? <WandSparkles size={14} /> : <CalendarDays size={14} />}
+                {busy ? 'Building roster…' : inputMode === 'generate' ? 'Generate roster' : 'View pasted roster'}
+                {!busy && <ArrowRight size={14} className="button-arrow" />}
               </button>
             </div>
             {notice && <div className={result?.status === 'valid' ? 'successbox' : 'errorbox'} style={{ marginTop: 14 }}>
@@ -368,12 +371,12 @@ export default function Home() {
         </div>
 
         {result?.status === 'valid' && result.days?.length > 0 && <>
-          <div className="sectionrow" style={{ margin: '22px 2px 12px' }}>
+          <div className="sectionrow result-heading">
             <div>
               <div className="paneltitle">{inputMode === 'review' ? 'Pasted roster' : 'Generated roster'}</div>
               <div className="panelhint">{inputMode === 'review' ? 'Existing assignments from your spreadsheet.' : `Hard constraints checked · ${result.quality_optimality_proven ? 'Quality optimum proven' : 'Best schedule found'} · exact quotas enforced`}</div>
             </div>
-            <div className="duty-legend"><span className="legend-l1">L1 · Primary</span><span className="legend-l2">L2 · Secondary</span></div>
+            <div className="result-tools"><span className="status-tag"><span />{inputMode === 'review' ? 'Loaded' : 'Schedule ready'}</span><div className="duty-legend"><span className="legend-l1">L1 · Primary</span><span className="legend-l2">L2 · Secondary</span></div></div>
           </div>
           <div className="resultgrid">
             <section className="panel result-panel"><div className="panelhead"><div><div className="paneltitle">Calendar</div><div className="panelhint">Select a name to highlight it across both views.</div></div></div><div className="panelbody"><div className="calendar">
@@ -387,7 +390,7 @@ export default function Home() {
                 </div>
               </div>)}
             </div></div></section>
-            <section className="panel result-panel"><div className="panelhead"><div><div className="paneltitle">Daily assignments</div><div className="panelhint">L1 and L2 are labeled separately for every day.</div></div><button className="btn copy-button" onClick={() => copyRosterForExcel(result.days)}><Copy size={14} />{copied ? 'Copied' : 'Copy for Excel'}</button></div><div className="resulttable"><table><thead><tr><th>Date</th><th>Day</th><th>L1</th><th>L2</th></tr></thead>
+            <section className="panel result-panel"><div className="panelhead"><div><div className="paneltitle">Daily assignments</div><div className="panelhint">L1 and L2 are labeled separately for every day.</div></div><button className={`btn copy-button${copied ? ' copied' : ''}`} onClick={() => copyRosterForExcel(result.days)}>{copied ? <CircleCheck size={14} /> : <Copy size={14} />}{copied ? 'Copied to clipboard' : 'Copy for Excel'}</button></div><div className="resulttable"><table><thead><tr><th>Date</th><th>Day</th><th>L1</th><th>L2</th></tr></thead>
               <tbody>{result.days.map((day) => <tr className={calendarSelection.weekdays.includes(day.weekday.slice(0, 3)) ? 'day-row-selected' : ''} key={day.date}><td>{day.date.slice(-2)}</td><td>{day.weekday.slice(0, 3)}</td><td><button className={dutyClass(day.l1, 'l1')} onClick={() => togglePerson(day.l1)}><b>L1</b><span>{day.l1}</span></button></td><td><button className={dutyClass(day.l2, 'l2')} onClick={() => togglePerson(day.l2)}><b>L2</b><span>{day.l2}</span></button></td></tr>)}</tbody>
             </table></div></section>
           </div>
