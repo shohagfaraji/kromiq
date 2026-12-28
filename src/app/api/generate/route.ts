@@ -21,7 +21,6 @@ type SchedulerBody = {
   message?: unknown;
   detail?: unknown;
   validation_errors?: unknown;
-  days?: { date: string; weekday: string; l1: string; l2: string; weekend: boolean }[];
 };
 
 async function readJson(response: Response): Promise<SchedulerBody | null> {
@@ -43,36 +42,6 @@ function schedulerError(response: Response, body: SchedulerBody | null, context:
 
 function isGenerateResponse(body: SchedulerBody | null): body is SchedulerBody & { status: string; message: string } {
   return !!body && typeof body.status === 'string' && typeof body.message === 'string';
-}
-
-function calculateWorkloads(rows: ParsedRow[], days: NonNullable<SchedulerBody['days']>) {
-  return rows.map((row, index) => {
-    const l1Days = days.filter((day) => day.l1 === row.name).map((day) => Number(day.date.slice(-2)));
-    const l2Days = days.filter((day) => day.l2 === row.name).map((day) => Number(day.date.slice(-2)));
-    const gaps = l1Days.slice(1).map((day, gapIndex) => day - l1Days[gapIndex]);
-    let leaveProximityPenalty = 0;
-    for (const day of days) {
-      const distance = Math.min(...row.leave_days.map((leaveDay) => Math.abs(Number(day.date.slice(-2)) - leaveDay)), 99);
-      const weight = distance === 1 ? 10 : distance === 2 ? 2 : 0;
-      if (weight && day.l1 === row.name) leaveProximityPenalty += weight;
-      if (weight && day.l2 === row.name) leaveProximityPenalty += weight;
-    }
-    return {
-      id: `person-${index + 1}`,
-      name: row.name,
-      role: 'Custom',
-      l1_quota: row.l1_quota,
-      l1_count: l1Days.length,
-      l2_quota: row.l2_quota,
-      l2_count: l2Days.length,
-      weekend_quota: row.weekend_quota,
-      weekend_count: days.filter((day) => day.weekend && day.l1 === row.name).length,
-      combined_assignments: l1Days.length + l2Days.length,
-      average_l1_gap: gaps.length ? Math.round(gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length * 10) / 10 : null,
-      minimum_l1_gap: gaps.length ? Math.min(...gaps) : null,
-      leave_proximity_penalty: leaveProximityPenalty,
-    };
-  });
 }
 
 async function generateWithCurrentEndpoint(baseUrl: string, payload: PastePayload) {
@@ -141,7 +110,7 @@ async function generateWithParseAndGenerate(baseUrl: string, payload: PastePaylo
   if (!isGenerateResponse(body)) {
     return NextResponse.json({ status: 'scheduler_error', message: 'The scheduler returned an unexpected response.', validation_errors: [] }, { status: 502 });
   }
-  return NextResponse.json({ ...body, workloads: calculateWorkloads(rows, body.days ?? []) });
+  return NextResponse.json(body);
 }
 
 export async function POST(request: Request) {

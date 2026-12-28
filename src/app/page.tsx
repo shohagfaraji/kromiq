@@ -4,14 +4,11 @@ import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   CalendarDays,
-  ChartNoAxesCombined,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
   ClipboardList,
   Copy,
-  Settings2,
-  Users,
   WandSparkles,
 } from 'lucide-react';
 
@@ -24,21 +21,6 @@ type Day = {
 };
 type PenaltyDetail = { description: string; penalty: number };
 type PenaltyCategory = { penalty: number; details: PenaltyDetail[] };
-type Workload = {
-  id: string;
-  name: string;
-  role: string;
-  l1_quota: number;
-  l1_count: number;
-  l2_quota: number;
-  l2_count: number;
-  weekend_quota: number;
-  weekend_count: number;
-  combined_assignments: number;
-  average_l1_gap: number | null;
-  minimum_l1_gap: number | null;
-  leave_proximity_penalty: number;
-};
 type Result = {
   status: string;
   message: string;
@@ -52,15 +34,101 @@ type Result = {
     l1_spacing: PenaltyCategory;
     leave_proximity: PenaltyCategory;
   };
-  workloads?: Workload[];
 };
 type CalendarSelection = { people: string[]; weekdays: string[] };
+type InputMode = 'generate' | 'review';
 
 const monthNames = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 const weekdays = ['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
+
+function parseExistingRoster(text: string): { days: Day[]; errors: string[] } {
+  const lines = text.split(/\r?\n/);
+  const days: Day[] = [];
+  const errors: string[] = [];
+  const seenDates = new Set<string>();
+  let rosterMonth: number | null = null;
+  let rosterYear: number | null = null;
+
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    let cells: string[];
+    if (line.includes('|')) {
+      cells = line.replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+    } else if (line.includes('\t')) {
+      cells = line.split('\t').map((cell) => cell.trim());
+    } else {
+      cells = line.split(/\s{2,}/).map((cell) => cell.trim());
+    }
+    if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue;
+    if (/^(date|on.call date)$/i.test(cells[0] ?? '')) continue;
+    if (cells.length < 4) {
+      errors.push(`Row ${index + 1}: expected Date, Day, L1, and L2 columns.`);
+      continue;
+    }
+
+    const dateText = cells[0];
+    let parsedYear: number;
+    let parsedMonth: number;
+    let parsedDay: number;
+    const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(dateText);
+    const named = /^(\d{1,2})[-\s/]([A-Za-z]{3,9})[-\s/](\d{2,4})$/.exec(dateText);
+    if (iso) {
+      parsedYear = Number(iso[1]);
+      parsedMonth = Number(iso[2]);
+      parsedDay = Number(iso[3]);
+    } else if (named) {
+      parsedDay = Number(named[1]);
+      parsedMonth = monthNames.findIndex((monthName) => monthName.toLowerCase().startsWith(named[2].toLowerCase())) + 1;
+      parsedYear = Number(named[3]);
+      if (parsedYear < 100) parsedYear += 2000;
+    } else {
+      errors.push(`Row ${index + 1}: could not read date '${dateText}'.`);
+      continue;
+    }
+    const dateCheck = new Date(Date.UTC(parsedYear, parsedMonth - 1, parsedDay));
+    if (parsedMonth < 1 || parsedDay < 1 || dateCheck.getUTCFullYear() !== parsedYear || dateCheck.getUTCMonth() !== parsedMonth - 1 || dateCheck.getUTCDate() !== parsedDay) {
+      errors.push(`Row ${index + 1}: '${dateText}' is not a valid calendar date.`);
+      continue;
+    }
+    if (rosterMonth === null) {
+      rosterMonth = parsedMonth;
+      rosterYear = parsedYear;
+    } else if (rosterMonth !== parsedMonth || rosterYear !== parsedYear) {
+      errors.push(`Row ${index + 1}: all pasted dates must be in the same month.`);
+      continue;
+    }
+
+    const dayDate = new Date(Date.UTC(parsedYear, parsedMonth - 1, parsedDay));
+    const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' }).format(dayDate);
+    const suppliedWeekday = cells[1].trim();
+    if (suppliedWeekday && suppliedWeekday.toLowerCase() !== weekday.toLowerCase()) {
+      errors.push(`Row ${index + 1}: ${dateText} is ${weekday}, not ${suppliedWeekday}.`);
+      continue;
+    }
+    const isoDate = `${parsedYear}-${String(parsedMonth).padStart(2, '0')}-${String(parsedDay).padStart(2, '0')}`;
+    if (seenDates.has(isoDate)) {
+      errors.push(`Row ${index + 1}: date ${dateText} is duplicated.`);
+      continue;
+    }
+    const firstName = (value: string) => value.replace(/\([^)]*\)/g, '').trim().split(/\s+/)[0] ?? '';
+    const l1 = firstName(cells[2]);
+    const l2 = firstName(cells[3]);
+    if (!l1 || !l2) {
+      errors.push(`Row ${index + 1}: both L1 and L2 names are required.`);
+      continue;
+    }
+    seenDates.add(isoDate);
+    days.push({ date: isoDate, weekday, l1, l2, weekend: dayDate.getUTCDay() === 5 || dayDate.getUTCDay() === 6 });
+  }
+
+  if (days.length === 0 && errors.length === 0) errors.push('Paste at least one roster row.');
+  days.sort((left, right) => left.date.localeCompare(right.date));
+  return { days, errors };
+}
 
 function defaultBangladeshPeriod() {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -82,42 +150,6 @@ function defaultBangladeshPeriod() {
   return { year, month };
 }
 
-function WorkloadAnalysis({ workloads }: { workloads: Workload[] }) {
-  const maxCombined = Math.max(1, ...workloads.map((person) => person.combined_assignments));
-  const l1Total = workloads.reduce((sum, person) => sum + person.l1_count, 0);
-  const l2Total = workloads.reduce((sum, person) => sum + person.l2_count, 0);
-  const weekendTotal = workloads.reduce((sum, person) => sum + person.weekend_count, 0);
-
-  return <>
-    <section className="stats workload-stats">
-      <div className="stat"><div className="statlabel">TEAM MEMBERS</div><div className="statvalue">{workloads.length}</div><div className="statnote">Included in this roster</div></div>
-      <div className="stat"><div className="statlabel">L1 ASSIGNMENTS</div><div className="statvalue">{l1Total}</div><div className="statnote">Exact monthly quota coverage</div></div>
-      <div className="stat"><div className="statlabel">L2 ASSIGNMENTS</div><div className="statvalue">{l2Total}</div><div className="statnote">Exact monthly quota coverage</div></div>
-      <div className="stat"><div className="statlabel">WEEKEND L1</div><div className="statvalue">{weekendTotal}</div><div className="statnote">Friday and Saturday assignments</div></div>
-    </section>
-    <section className="panel workload-panel">
-      <div className="panelhead">
-        <div><div className="paneltitle">Per-person workload</div><div className="panelhint">Counts are shown against each person’s configured quota. Gaps use calendar days between L1 duties.</div></div>
-        <div className="duty-legend"><span className="legend-l1">L1</span><span className="legend-l2">L2</span></div>
-      </div>
-      <div className="workload-table-scroll"><table className="workload-table">
-        <thead><tr><th>Person</th><th>Duty mix</th><th>L1 / quota</th><th>L2 / quota</th><th>Weekend / quota</th><th>Combined</th><th>Avg L1 gap</th><th>Min L1 gap</th><th>Leave penalty</th></tr></thead>
-        <tbody>{workloads.map((person) => <tr key={person.id}>
-          <td><strong>{person.name}</strong><span className="workload-role">{person.role}</span></td>
-          <td><div className="workload-meter" title={`L1 ${person.l1_count}, L2 ${person.l2_count}`}><span className="workload-meter-l1" style={{ width: `${person.l1_count / maxCombined * 100}%` }} /><span className="workload-meter-l2" style={{ width: `${person.l2_count / maxCombined * 100}%` }} /></div></td>
-          <td><b>{person.l1_count}</b><span className="quota-muted"> / {person.l1_quota}</span></td>
-          <td><b>{person.l2_count}</b><span className="quota-muted"> / {person.l2_quota}</span></td>
-          <td><b>{person.weekend_count}</b><span className="quota-muted"> / {person.weekend_quota}</span></td>
-          <td><b>{person.combined_assignments}</b></td>
-          <td>{person.average_l1_gap === null ? '—' : `${person.average_l1_gap} d`}</td>
-          <td>{person.minimum_l1_gap === null ? '—' : `${person.minimum_l1_gap} d`}</td>
-          <td><span className="penalty-value">{person.leave_proximity_penalty}</span></td>
-        </tr>)}</tbody>
-      </table></div>
-    </section>
-  </>;
-}
-
 export default function Home() {
   const initialPeriod = defaultBangladeshPeriod();
   const [month, setMonth] = useState(initialPeriod.month);
@@ -128,19 +160,9 @@ export default function Home() {
   const [notice, setNotice] = useState('');
   const [calendarSelection, setCalendarSelection] = useState<CalendarSelection>({ people: [], weekdays: [] });
   const [copied, setCopied] = useState(false);
-  const [nav, setNav] = useState('Roster builder');
+  const [inputMode, setInputMode] = useState<InputMode>('generate');
 
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const weekendCount = useMemo(
-    () => Array.from({ length: daysInMonth }, (_, index) =>
-      new Date(year, month - 1, index + 1).getDay(),
-    ).filter((weekday) => weekday === 5 || weekday === 6).length,
-    [year, month, daysInMonth],
-  );
-  const pastedRows = paste.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const firstCell = pastedRows[0]?.split(/\t|\s{2,}/)[0]?.trim().toLowerCase();
-  const hasHeader = ['weekendquota', 'weekend'].includes(firstCell ?? '');
-  const teamSize = Math.max(0, pastedRows.length - (hasHeader ? 1 : 0));
+  const loadedDays = result?.status === 'valid' ? result.days : [];
   const firstWeekday = (new Date(year, month - 1, 1).getDay() - 5 + 7) % 7;
   const periods = Array.from({ length: 13 * 12 }, (_, index) => {
     const offset = index - 6 * 12;
@@ -205,6 +227,21 @@ export default function Home() {
   }
 
   async function generate() {
+    if (inputMode === 'review') {
+      const imported = parseExistingRoster(paste);
+      if (imported.errors.length > 0) {
+        setNotice('');
+        setResult({ status: 'invalid_input', message: 'Fix the pasted roster rows below.', validation_errors: imported.errors, days: [], hard_constraint_violations: [] });
+        return;
+      }
+      const importedDate = new Date(`${imported.days[0].date}T00:00:00Z`);
+      setMonth(importedDate.getUTCMonth() + 1);
+      setYear(importedDate.getUTCFullYear());
+      setCalendarSelection({ people: [], weekdays: [] });
+      setNotice('Existing roster loaded. Names are shortened to the first word.');
+      setResult({ status: 'valid', message: 'Existing roster loaded.', days: imported.days, validation_errors: [], hard_constraint_violations: [] });
+      return;
+    }
     setBusy(true);
     setNotice('');
     setResult(null);
@@ -235,7 +272,16 @@ export default function Home() {
     }
   }
 
-  const qualityPanel = (
+  const qualityPanel = inputMode === 'review' ? (
+    <section className="panel quality-panel">
+      <div className="panelhead"><div><div className="paneltitle">Roster review</div><div className="panelhint">View an existing on-call schedule from your spreadsheet.</div></div></div>
+      <div className="review-summary">
+        <div><span>Days loaded</span><strong>{result?.status === 'valid' ? result.days.length : '—'}</strong></div>
+        <div><span>Dates</span><strong>{loadedDays.length ? `${loadedDays[0].date} – ${loadedDays[loadedDays.length - 1].date}` : '—'}</strong></div>
+        <p>Names display as the first word only. Phone numbers and remaining name text are omitted.</p>
+      </div>
+    </section>
+  ) : (
     <section className="panel quality-panel">
       <div className="panelhead">
         <div><div className="paneltitle">Schedule quality</div><div className="panelhint">Lower is better. L1 spacing takes priority over leave proximity.</div></div>
@@ -260,88 +306,57 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><span className="brandmark">k</span>kromiq</div>
         <div className="navlabel">WORKSPACE</div>
-        {[
-          ['Roster builder', ClipboardList],
-          ['Team members', Users],
-          ['Workload analysis', ChartNoAxesCombined],
-          ['Preferences', Settings2],
-        ].map(([label, Icon]) => (
-          <div
-            key={label as string}
-            className={`navitem ${nav === label ? 'active' : ''}`}
-            onClick={() => setNav(label as string)}
-          >
-            <Icon size={16} />{label as string}
-          </div>
-        ))}
+        <div className="navitem active"><ClipboardList size={16} />Roster builder</div>
         <div className="sidebottom">Monthly on-call planning<br /><span style={{ color: '#adb5af' }}>Constraint-based scheduling</span></div>
       </aside>
 
       <main className="main">
-        <div className="topline">
-          <div>
-            <div className="eyebrow">Planning workspace</div>
-            <h1 className="heading">{nav === 'Workload analysis' ? 'Team workload analysis' : 'Monthly roster'}</h1>
-            <div className="subheading">{nav === 'Workload analysis' ? 'Review each person’s monthly duty counts, spacing, and leave impact.' : 'Build a balanced on-call schedule with clear, enforceable rules.'}</div>
-          </div>
-          <div className="period-control">
-            <button className="btn period-arrow" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={16} /></button>
-            <label className="monthpick">
-              <CalendarDays size={15} />
-              <select
-                aria-label="Roster month"
-                value={`${year}-${String(month).padStart(2, '0')}`}
-                onChange={(event) => {
-                  const [nextYear, nextMonth] = event.target.value.split('-').map(Number);
-                  setPeriod(nextYear, nextMonth);
-                }}
-              >
-                {periods.map((period) => (
-                  <option key={`${period.year}-${period.month}`} value={`${period.year}-${String(period.month).padStart(2, '0')}`}>
-                    {monthNames[period.month - 1]} {period.year}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="btn period-arrow" aria-label="Next month" onClick={() => moveMonth(1)}><ChevronRight size={16} /></button>
-          </div>
-        </div>
-
-        {nav === 'Workload analysis' ? (
-          result?.workloads?.length
-            ? <WorkloadAnalysis workloads={result.workloads} />
-            : <section className="panel workload-empty"><div className="paneltitle">No roster to analyze yet</div><div className="panelhint">Generate a valid roster first, then workload statistics will appear here.</div><button className="btn primary" onClick={() => setNav('Roster builder')}>Open roster builder</button></section>
-        ) : <>
-        <section className="stats">
-          <div className="stat"><div className="statlabel">TEAM MEMBERS</div><div className="statvalue">{teamSize || '—'}</div><div className="statnote">Rows in pasted input</div></div>
-          <div className="stat"><div className="statlabel">L1 POSITIONS</div><div className="statvalue">{daysInMonth}</div><div className="statnote">One primary assignment per day</div></div>
-          <div className="stat"><div className="statlabel">L2 POSITIONS</div><div className="statvalue">{daysInMonth}</div><div className="statnote">One secondary assignment per day</div></div>
-          <div className="stat"><div className="statlabel">WEEKEND SLOTS</div><div className="statvalue">{weekendCount}</div><div className="statnote">Friday and Saturday L1 coverage</div></div>
-        </section>
-
+        <>
         <div className="input-quality-grid">
         <section className="panel">
           <div className="panelhead">
-            <div><div className="paneltitle">Team input</div><div className="panelhint">Paste rows copied directly from your spreadsheet.</div></div>
-            <span className="pill">EXCEL READY</span>
+            <div><div className="paneltitle">{inputMode === 'generate' ? 'Team input' : 'Existing roster'}</div><div className="panelhint">{inputMode === 'generate' ? 'Paste team quotas copied from your spreadsheet.' : 'Paste the existing daily roster copied from Excel.'}</div></div>
+            <div className="input-tools">
+              <div className="period-control">
+                <button className="btn period-arrow" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={16} /></button>
+                <label className="monthpick">
+                  <CalendarDays size={15} />
+                  <select
+                    aria-label="Roster month"
+                    value={`${year}-${String(month).padStart(2, '0')}`}
+                    onChange={(event) => {
+                      const [nextYear, nextMonth] = event.target.value.split('-').map(Number);
+                      setPeriod(nextYear, nextMonth);
+                    }}
+                  >
+                    {periods.map((period) => (
+                      <option key={`${period.year}-${period.month}`} value={`${period.year}-${String(period.month).padStart(2, '0')}`}>
+                        {monthNames[period.month - 1]} {period.year}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button className="btn period-arrow" aria-label="Next month" onClick={() => moveMonth(1)}><ChevronRight size={16} /></button>
+              </div>
+              <div className="mode-switch"><button className={inputMode === 'generate' ? 'active' : ''} onClick={() => { setInputMode('generate'); setResult(null); setNotice(''); }}>Generate</button><button className={inputMode === 'review' ? 'active' : ''} onClick={() => { setInputMode('review'); setResult(null); setNotice(''); }}>Review existing</button></div>
+            </div>
           </div>
           <div className="panelbody">
             <div className="sectionrow">
-              <span className="eyebrow">WEEKEND QUOTA · L1 QUOTA · L2 QUOTA · NAME · LEAVE DAYS</span>
-              <span className="pill">{monthNames[month - 1]} {year}</span>
+              <span className="eyebrow">{inputMode === 'generate' ? 'WEEKEND QUOTA · L1 QUOTA · L2 QUOTA · NAME · LEAVE DAYS' : 'DATE · DAY · L1 · L2'}</span>
             </div>
             <textarea
               className="textarea"
               rows={15}
               value={paste}
               onChange={(event) => setPaste(event.target.value)}
-              placeholder={'0\t5\t2\tAlex Morgan\t03 12 13\n1\t3\t2\tJamie Lee\t08 09'}
-              aria-label="Paste team members"
+              placeholder={inputMode === 'generate' ? '0\t5\t2\tAlex Morgan\t03 12 13\n1\t3\t2\tJamie Lee\t08 09' : '1-Dec-26\tTuesday\tFariha (phone removed)\tSabab (phone removed)\n2-Dec-26\tWednesday\tShaiful Islam (phone removed)\tIstiaque Majumder (phone removed)'}
+              aria-label={inputMode === 'generate' ? 'Paste team members' : 'Paste existing roster'}
             />
-            <div className="hint">Columns: weekend quota, L1 quota, L2 quota, name, then leave day numbers. Tabs from Excel work directly. Leave the final column blank when there are no leave dates.</div>
+            <div className="hint">{inputMode === 'generate' ? 'Columns: weekend quota, L1 quota, L2 quota, name, then leave day numbers. Tabs from Excel work directly. Leave the final column blank when there are no leave dates.' : 'Paste Date, Day, L1, and L2 columns. Tab-separated Excel rows and pipe-separated tables are supported.'}</div>
             <div className="actions">
               <button className="btn primary" onClick={generate} disabled={busy || !paste.trim()}>
-                <WandSparkles size={14} />{busy ? 'Generating roster…' : 'Generate roster'}<ArrowRight size={13} />
+                {inputMode === 'generate' && <WandSparkles size={14} />}{busy ? 'Generating roster…' : inputMode === 'generate' ? 'Generate roster' : 'View pasted roster'}<ArrowRight size={13} />
               </button>
             </div>
             {notice && <div className={result?.status === 'valid' ? 'successbox' : 'errorbox'} style={{ marginTop: 14 }}>
@@ -355,8 +370,8 @@ export default function Home() {
         {result?.status === 'valid' && result.days?.length > 0 && <>
           <div className="sectionrow" style={{ margin: '22px 2px 12px' }}>
             <div>
-              <div className="paneltitle">Generated roster</div>
-              <div className="panelhint">Hard constraints checked · {result.quality_optimality_proven ? 'Quality optimum proven' : 'Best schedule found'} · exact quotas enforced</div>
+              <div className="paneltitle">{inputMode === 'review' ? 'Pasted roster' : 'Generated roster'}</div>
+              <div className="panelhint">{inputMode === 'review' ? 'Existing assignments from your spreadsheet.' : `Hard constraints checked · ${result.quality_optimality_proven ? 'Quality optimum proven' : 'Best schedule found'} · exact quotas enforced`}</div>
             </div>
             <div className="duty-legend"><span className="legend-l1">L1 · Primary</span><span className="legend-l2">L2 · Secondary</span></div>
           </div>
@@ -383,7 +398,7 @@ export default function Home() {
           {result.validation_errors?.map((error, index) => <div key={index}>• {error}</div>)}
         </div>}
         <div className="footer">Kromiq scheduling engine · CP-SAT optimization · All dates use the selected calendar month</div>
-        </>}
+        </>
       </main>
     </div>
   );
