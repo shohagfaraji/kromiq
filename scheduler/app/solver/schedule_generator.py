@@ -9,6 +9,7 @@ from app.validation.feasibility import validate_roster
 from app.validation.input_validator import validate_input
 from app.solver.objectives import add_l1_spacing_objective, add_leave_proximity_objective
 from app.scoring.penalty_calculator import score_roster
+from app.scoring.workload_analyzer import analyze_workload
 
 def generate_schedule(request: GenerateRequest) -> GenerateResponse:
     errors = validate_input(request)
@@ -69,6 +70,7 @@ def generate_schedule(request: GenerateRequest) -> GenerateResponse:
     if violations:
         return GenerateResponse(status="internal_validation_error", solver_status=status_name, message="The independent hard-constraint check rejected the solver result.", hard_constraint_violations=violations)
     penalties = score_roster(request, assignments)
+    workloads = analyze_workload(request, assignments)
     return GenerateResponse(status="valid", solver_status=status_name,
         message="A valid roster was generated, independently checked, and scored.", days=output, penalties=penalties,
-        quality_optimality_proven=fully_optimal)
+        quality_optimality_proven=fully_optimal, workloads=workloads)

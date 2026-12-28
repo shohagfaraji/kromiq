@@ -24,6 +24,21 @@ type Day = {
 };
 type PenaltyDetail = { description: string; penalty: number };
 type PenaltyCategory = { penalty: number; details: PenaltyDetail[] };
+type Workload = {
+  id: string;
+  name: string;
+  role: string;
+  l1_quota: number;
+  l1_count: number;
+  l2_quota: number;
+  l2_count: number;
+  weekend_quota: number;
+  weekend_count: number;
+  combined_assignments: number;
+  average_l1_gap: number | null;
+  minimum_l1_gap: number | null;
+  leave_proximity_penalty: number;
+};
 type Result = {
   status: string;
   message: string;
@@ -37,6 +52,7 @@ type Result = {
     l1_spacing: PenaltyCategory;
     leave_proximity: PenaltyCategory;
   };
+  workloads?: Workload[];
 };
 type CalendarSelection = { people: string[]; weekdays: string[] };
 
@@ -64,6 +80,42 @@ function defaultBangladeshPeriod() {
     }
   }
   return { year, month };
+}
+
+function WorkloadAnalysis({ workloads }: { workloads: Workload[] }) {
+  const maxCombined = Math.max(1, ...workloads.map((person) => person.combined_assignments));
+  const l1Total = workloads.reduce((sum, person) => sum + person.l1_count, 0);
+  const l2Total = workloads.reduce((sum, person) => sum + person.l2_count, 0);
+  const weekendTotal = workloads.reduce((sum, person) => sum + person.weekend_count, 0);
+
+  return <>
+    <section className="stats workload-stats">
+      <div className="stat"><div className="statlabel">TEAM MEMBERS</div><div className="statvalue">{workloads.length}</div><div className="statnote">Included in this roster</div></div>
+      <div className="stat"><div className="statlabel">L1 ASSIGNMENTS</div><div className="statvalue">{l1Total}</div><div className="statnote">Exact monthly quota coverage</div></div>
+      <div className="stat"><div className="statlabel">L2 ASSIGNMENTS</div><div className="statvalue">{l2Total}</div><div className="statnote">Exact monthly quota coverage</div></div>
+      <div className="stat"><div className="statlabel">WEEKEND L1</div><div className="statvalue">{weekendTotal}</div><div className="statnote">Friday and Saturday assignments</div></div>
+    </section>
+    <section className="panel workload-panel">
+      <div className="panelhead">
+        <div><div className="paneltitle">Per-person workload</div><div className="panelhint">Counts are shown against each person’s configured quota. Gaps use calendar days between L1 duties.</div></div>
+        <div className="duty-legend"><span className="legend-l1">L1</span><span className="legend-l2">L2</span></div>
+      </div>
+      <div className="workload-table-scroll"><table className="workload-table">
+        <thead><tr><th>Person</th><th>Duty mix</th><th>L1 / quota</th><th>L2 / quota</th><th>Weekend / quota</th><th>Combined</th><th>Avg L1 gap</th><th>Min L1 gap</th><th>Leave penalty</th></tr></thead>
+        <tbody>{workloads.map((person) => <tr key={person.id}>
+          <td><strong>{person.name}</strong><span className="workload-role">{person.role}</span></td>
+          <td><div className="workload-meter" title={`L1 ${person.l1_count}, L2 ${person.l2_count}`}><span className="workload-meter-l1" style={{ width: `${person.l1_count / maxCombined * 100}%` }} /><span className="workload-meter-l2" style={{ width: `${person.l2_count / maxCombined * 100}%` }} /></div></td>
+          <td><b>{person.l1_count}</b><span className="quota-muted"> / {person.l1_quota}</span></td>
+          <td><b>{person.l2_count}</b><span className="quota-muted"> / {person.l2_quota}</span></td>
+          <td><b>{person.weekend_count}</b><span className="quota-muted"> / {person.weekend_quota}</span></td>
+          <td><b>{person.combined_assignments}</b></td>
+          <td>{person.average_l1_gap === null ? '—' : `${person.average_l1_gap} d`}</td>
+          <td>{person.minimum_l1_gap === null ? '—' : `${person.minimum_l1_gap} d`}</td>
+          <td><span className="penalty-value">{person.leave_proximity_penalty}</span></td>
+        </tr>)}</tbody>
+      </table></div>
+    </section>
+  </>;
 }
 
 export default function Home() {
@@ -229,8 +281,8 @@ export default function Home() {
         <div className="topline">
           <div>
             <div className="eyebrow">Planning workspace</div>
-            <h1 className="heading">Monthly roster</h1>
-            <div className="subheading">Build a balanced on-call schedule with clear, enforceable rules.</div>
+            <h1 className="heading">{nav === 'Workload analysis' ? 'Team workload analysis' : 'Monthly roster'}</h1>
+            <div className="subheading">{nav === 'Workload analysis' ? 'Review each person’s monthly duty counts, spacing, and leave impact.' : 'Build a balanced on-call schedule with clear, enforceable rules.'}</div>
           </div>
           <div className="period-control">
             <button className="btn period-arrow" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={16} /></button>
@@ -255,6 +307,11 @@ export default function Home() {
           </div>
         </div>
 
+        {nav === 'Workload analysis' ? (
+          result?.workloads?.length
+            ? <WorkloadAnalysis workloads={result.workloads} />
+            : <section className="panel workload-empty"><div className="paneltitle">No roster to analyze yet</div><div className="panelhint">Generate a valid roster first, then workload statistics will appear here.</div><button className="btn primary" onClick={() => setNav('Roster builder')}>Open roster builder</button></section>
+        ) : <>
         <section className="stats">
           <div className="stat"><div className="statlabel">TEAM MEMBERS</div><div className="statvalue">{teamSize || '—'}</div><div className="statnote">Rows in pasted input</div></div>
           <div className="stat"><div className="statlabel">L1 POSITIONS</div><div className="statvalue">{daysInMonth}</div><div className="statnote">One primary assignment per day</div></div>
@@ -326,6 +383,7 @@ export default function Home() {
           {result.validation_errors?.map((error, index) => <div key={index}>• {error}</div>)}
         </div>}
         <div className="footer">Kromiq scheduling engine · CP-SAT optimization · All dates use the selected calendar month</div>
+        </>}
       </main>
     </div>
   );
