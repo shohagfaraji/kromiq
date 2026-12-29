@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   CalendarDays,
@@ -10,6 +10,8 @@ import {
   ClipboardList,
   Copy,
   LoaderCircle,
+  Moon,
+  Sun,
   WandSparkles,
 } from 'lucide-react';
 
@@ -155,6 +157,21 @@ export default function Home() {
   const [calendarSelection, setCalendarSelection] = useState<CalendarSelection>({ people: [], weekdays: [] });
   const [copied, setCopied] = useState(false);
   const [inputMode, setInputMode] = useState<InputMode>('generate');
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+
+  useEffect(() => {
+    if (window.localStorage.getItem('kromiq-theme') === 'dark') {
+      setTheme('dark');
+      document.documentElement.dataset.theme = 'dark';
+    }
+  }, []);
+
+  function toggleTheme() {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    document.documentElement.dataset.theme = nextTheme;
+    window.localStorage.setItem('kromiq-theme', nextTheme);
+  }
 
   const firstWeekday = (new Date(year, month - 1, 1).getDay() - 5 + 7) % 7;
   const periods = Array.from({ length: 13 * 12 }, (_, index) => {
@@ -162,6 +179,16 @@ export default function Home() {
     const date = new Date(year, offset, 1);
     return { year: date.getFullYear(), month: date.getMonth() + 1 };
   });
+  const reviewPlaceholder = [
+    { l1: 'Alice (019XXXXXXXX)', l2: 'Bob (019XXXXXXXX)' },
+    { l1: 'Bob (019XXXXXXXX)', l2: 'Alice (019XXXXXXXX)' },
+  ].map((assignments, index) => {
+    const day = index + 1;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' }).format(date);
+    const dateLabel = `${day}-${monthNames[month - 1].slice(0, 3)}-${String(year).slice(-2)}`;
+    return `${dateLabel}\t${weekday}\t${assignments.l1}\t${assignments.l2}`;
+  }).join('\n');
 
   function setPeriod(nextYear: number, nextMonth: number) {
     setYear(nextYear);
@@ -271,6 +298,10 @@ export default function Home() {
         <div className="brand"><span className="brandmark">k</span>kromiq</div>
         <div className="navlabel">WORKSPACE</div>
         <div className="navitem active"><ClipboardList size={16} />Roster builder</div>
+        <button className="theme-toggle" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} aria-pressed={theme === 'dark'}>
+          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+        </button>
         <div className="sidebottom">Monthly on-call planning<br /><span style={{ color: '#adb5af' }}>Constraint-based scheduling</span></div>
       </aside>
 
@@ -314,7 +345,7 @@ export default function Home() {
               rows={15}
               value={paste}
               onChange={(event) => setPaste(event.target.value)}
-              placeholder={inputMode === 'generate' ? '0\t5\t2\tAlex Morgan\t03 12 13\n1\t3\t2\tJamie Lee\t08 09' : '1-Dec-26\tTuesday\tFariha (phone removed)\tSabab (phone removed)\n2-Dec-26\tWednesday\tShaiful Islam (phone removed)\tIstiaque Majumder (phone removed)'}
+              placeholder={inputMode === 'generate' ? '0\t5\t2\tAlex Morgan\t03 12 13\n1\t3\t2\tJamie Lee\t08 09' : reviewPlaceholder}
               aria-label={inputMode === 'generate' ? 'Paste team members' : 'Paste existing roster'}
             />
             <div className="hint">{inputMode === 'generate' ? 'Columns: weekend quota, L1 quota, L2 quota, name, then leave day numbers. Tabs from Excel work directly. Leave the final column blank when there are no leave dates.' : 'Paste Date, Day, L1, and L2 columns. Tab-separated Excel rows and pipe-separated tables are supported.'}</div>
