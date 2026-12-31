@@ -14,6 +14,7 @@ import {
   Sun,
   WandSparkles,
 } from 'lucide-react';
+import ReminderBoard from './reminder-board';
 
 type Day = {
   date: string;
@@ -158,6 +159,7 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   const [inputMode, setInputMode] = useState<InputMode>('generate');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [screen, setScreen] = useState<'roster' | 'reminders'>('roster');
 
   useEffect(() => {
     if (window.localStorage.getItem('kromiq-theme') === 'dark') {
@@ -297,7 +299,8 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><span className="brandmark">k</span>kromiq</div>
         <div className="navlabel">WORKSPACE</div>
-        <div className="navitem active"><ClipboardList size={16} />Roster builder</div>
+        <button className={`navitem${screen === 'roster' ? ' active' : ''}`} onClick={() => setScreen('roster')}><ClipboardList size={16} />Roster builder</button>
+        <button className={`navitem${screen === 'reminders' ? ' active' : ''}`} onClick={() => setScreen('reminders')}><CalendarDays size={16} />Reminders</button>
         <button className="theme-toggle" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} aria-pressed={theme === 'dark'}>
           {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
@@ -306,6 +309,7 @@ export default function Home() {
       </aside>
 
       <main className="main">
+        <div hidden={screen !== 'roster'}>
         <>
         <div className="input-assignments-grid" aria-busy={busy}>
         <section className="panel input-panel">
@@ -404,6 +408,8 @@ export default function Home() {
         </div>}
         <div className="footer">Kromiq scheduling engine · CP-SAT optimization · All dates use the selected calendar month</div>
         </>
+        </div>
+        <div hidden={screen !== 'reminders'}><ReminderBoard onReminderDue={() => setScreen('reminders')} /></div>
       </main>
     </div>
   );
