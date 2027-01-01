@@ -4,21 +4,91 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   BellRing,
+  Bold,
   Check,
   ChevronDown,
   ChevronUp,
   Clock3,
   Download,
   FileUp,
+  Italic,
+  List,
+  ListOrdered,
   Pencil,
   Pause,
   Play,
   Plus,
+  Strikethrough,
   Trash2,
 } from 'lucide-react';
 
 type ReminderMode = 'after' | 'clock';
 type PendingReminderAction = { id: string; action: 'complete' | 'delete'; expiresAt: number; pausedRemainingMs: number | null };
+
+function sanitizeDescriptionHtml(value: string) {
+  const withoutActiveContent = value.replace(/<(script|style|iframe|object|embed|svg|math)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  const allowed = new Set(['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'ul', 'ol', 'li', 'p', 'div', 'br', 'span', 'font']);
+  return withoutActiveContent.replace(/<\/?([a-z][\w-]*)\b([^>]*)>/gi, (tag, rawName: string, attributes: string) => {
+    const name = rawName.toLowerCase();
+    if (!allowed.has(name)) return '';
+    if (tag.startsWith('</')) return `</${name}>`;
+    if (name === 'font') {
+      const size = /\bsize=["']?([1-7])["']?/i.exec(attributes)?.[1];
+      return size ? `<font size="${size}">` : '<span>';
+    }
+    if (name === 'span' && /text-decoration\s*:\s*line-through/i.test(attributes)) return '<span style="text-decoration: line-through;">';
+    return name === 'br' ? '<br>' : `<${name}>`;
+  }).replace(/(?:<br>\s*){3,}/g, '<br><br>');
+}
+
+function RichDescriptionEditor({ value, onChange, editorRef }: { value: string; onChange: (value: string) => void; editorRef: React.RefObject<HTMLDivElement | null> }) {
+  useEffect(() => {
+    if (editorRef.current) editorRef.current.innerHTML = sanitizeDescriptionHtml(value);
+  }, []);
+
+  function format(command: string, argument?: string) {
+    editorRef.current?.focus();
+    document.execCommand(command, false, argument);
+    if (editorRef.current) onChange(sanitizeDescriptionHtml(editorRef.current.innerHTML));
+  }
+
+  const buttons = [
+    { label: 'Bold', icon: <Bold size={14} />, command: 'bold' },
+    { label: 'Italic', icon: <Italic size={14} />, command: 'italic' },
+    { label: 'Strike through', icon: <Strikethrough size={14} />, command: 'strikeThrough' },
+    { label: 'Bulleted list', icon: <List size={14} />, command: 'insertUnorderedList' },
+    { label: 'Numbered list', icon: <ListOrdered size={14} />, command: 'insertOrderedList' },
+  ];
+
+  return <div className="rich-editor">
+    <div className="rich-toolbar" role="toolbar" aria-label="Description formatting">
+      {buttons.map((button) => <button key={button.command} type="button" title={button.label} aria-label={button.label} onMouseDown={(event) => event.preventDefault()} onClick={() => format(button.command)}>{button.icon}</button>)}
+      <span className="rich-toolbar-divider" />
+      <button type="button" title="Smaller text" aria-label="Smaller text" onMouseDown={(event) => event.preventDefault()} onClick={() => format('fontSize', '2')}>A−</button>
+      <button type="button" title="Normal text size" aria-label="Normal text size" onMouseDown={(event) => event.preventDefault()} onClick={() => format('fontSize', '3')}>A</button>
+      <button type="button" title="Larger text" aria-label="Larger text" onMouseDown={(event) => event.preventDefault()} onClick={() => format('fontSize', '5')}>A+</button>
+    </div>
+    <div
+      ref={editorRef}
+      className="rich-description"
+      contentEditable
+      suppressContentEditableWarning
+      role="textbox"
+      aria-label="Reminder description"
+      aria-multiline="true"
+      data-placeholder="Add any details you will need later"
+      onInput={(event) => onChange(sanitizeDescriptionHtml(event.currentTarget.innerHTML))}
+      onPaste={(event) => {
+        event.preventDefault();
+        const html = event.clipboardData.getData('text/html');
+        const text = event.clipboardData.getData('text/plain');
+        document.execCommand('insertHTML', false, html ? sanitizeDescriptionHtml(html) : text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>'));
+        if (editorRef.current) onChange(sanitizeDescriptionHtml(editorRef.current.innerHTML));
+      }}
+    />
+  </div>;
+}
+
 function PriorityWheel({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const current = Number.parseInt(value, 10) || 0;
   const change = (amount: number) => onChange(String(current + amount));
@@ -296,7 +366,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
   const importRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const subjectInputRef = useRef<HTMLInputElement>(null);
-  const descriptionInputRef = useRef<HTMLTextAreaElement>(null);
+  const richDescriptionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -415,7 +485,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
     if (!Number.isInteger(parsedPriority) || !subject.trim() || (mode === 'after' && parsedDuration === null)) return;
     if (editingReminderId) {
       const updated = reminders.map((reminder) => reminder.id === editingReminderId
-        ? { ...reminder, priority: parsedPriority, subject: subject.trim(), description: description.trim(), mode, durationInput: durationInput.trim(), durationSeconds: parsedDuration ?? 0, clockTime, dueAt: scheduleTime(mode, parsedDuration ?? 0, clockTime), notifiedAt: null, pausedRemainingMs: null }
+        ? { ...reminder, priority: parsedPriority, subject: subject.trim(), description: sanitizeDescriptionHtml(description), mode, durationInput: durationInput.trim(), durationSeconds: parsedDuration ?? 0, clockTime, dueAt: scheduleTime(mode, parsedDuration ?? 0, clockTime), notifiedAt: null, pausedRemainingMs: null }
         : reminder);
       setReminders(updated);
       setPriority(String(nextPriority(updated, parsedPriority + 1)));
@@ -425,7 +495,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
       setNotice('Reminder updated. Its schedule restarted.');
       return;
     }
-    const item = makeReminder({ priority: parsedPriority, subject: subject.trim(), description: description.trim(), mode, durationInput: durationInput.trim(), durationSeconds: parsedDuration ?? 0, clockTime });
+    const item = makeReminder({ priority: parsedPriority, subject: subject.trim(), description: sanitizeDescriptionHtml(description), mode, durationInput: durationInput.trim(), durationSeconds: parsedDuration ?? 0, clockTime });
     setReminders((current) => [...current, item]);
     setPriority(String(nextPriority([...reminders, item], parsedPriority + 1)));
     setSubject('');
@@ -437,7 +507,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
     setEditingReminderId(reminder.id);
     setPriority(String(reminder.priority));
     setSubject(reminder.subject);
-    setDescription(reminder.description);
+    setDescription(sanitizeDescriptionHtml(reminder.description));
     setMode(reminder.mode);
     setDurationInput(durationLabel(reminder.durationSeconds * 1000));
     setClockTime(reminder.clockTime);
@@ -490,7 +560,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
         setNotice('That file is not a valid Kromiq reminders export.');
         return;
       }
-      const imported = parsed.reminders.map((reminder) => ({ ...makeReminder(reminder), done: reminder.done ?? false }));
+      const imported = parsed.reminders.map((reminder) => ({ ...makeReminder({ ...reminder, description: sanitizeDescriptionHtml(reminder.description) }), done: reminder.done ?? false }));
       setReminders((current) => [...current, ...imported]);
       setPriority(String(nextPriority([...reminders, ...imported])));
       setNotice(`${imported.length} reminder${imported.length === 1 ? '' : 's'} imported. Relative timers restarted; clock reminders use their next occurrence.`);
@@ -585,25 +655,12 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
         </div>
       </header>
 
-      <div className="reminder-notice-row">
-        <div className={`notification-state ${permission === 'granted' ? 'enabled' : ''}`}>
-          {permission === 'granted' ? <BellRing size={15} /> : <Bell size={15} />}
-          <span>{permission === 'granted' ? 'Desktop notifications enabled' : permission === 'denied' ? 'Desktop notifications blocked' : permission === 'unsupported' ? 'Desktop notifications unavailable' : 'Desktop notifications off'}</span>
-          {permission !== 'granted' && permission !== 'unsupported' && <button onClick={enableNotifications}>{permission === 'denied' ? 'Enable sound' : 'Enable notifications and sound'}</button>}
-        </div>
-      </div>
-
-      {dueReminders.length > 0 && <div className="reminder-alert" role="alert">
-        <BellRing size={17} />
-        <div><strong>{dueReminders.length === 1 ? 'Reminder due' : `${dueReminders.length} reminders due`}</strong><span>{dueReminders.map((reminder) => reminder.subject).join(' · ')}</span></div>
-      </div>}
-
       <div className="reminder-layout">
         <form className="panel reminder-form" ref={formRef} onSubmit={addReminder}>
           <div className="panelhead"><div><div className="paneltitle">{editingReminderId ? 'Edit reminder' : 'New reminder'}</div></div></div>
           <div className="reminder-form-body">
-            <label className="reminder-field"><span>Subject</span><input ref={subjectInputRef} value={subject} onChange={(event) => setSubject(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); descriptionInputRef.current?.focus(); } }} placeholder="What needs your attention?" maxLength={120} required /></label>
-            <label className="reminder-field"><span>Description</span><textarea ref={descriptionInputRef} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Add any details you will need later" rows={3} maxLength={1000} /></label>
+            <label className="reminder-field"><span>Subject</span><input ref={subjectInputRef} value={subject} onChange={(event) => setSubject(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); richDescriptionRef.current?.focus(); } }} placeholder="What needs your attention?" maxLength={120} required /></label>
+            <div className="reminder-field"><span>Description</span><RichDescriptionEditor key={editingReminderId ?? 'new'} editorRef={richDescriptionRef} value={description} onChange={setDescription} /></div>
             <div className="timer-priority-row">
               <div className={`schedule-option timer-option${mode === 'after' ? ' selected' : ''}`} tabIndex={0} role="group" aria-label={`Timer schedule${mode === 'after' ? ', selected' : ''}`} onClick={() => setMode('after')} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setMode('after'); } }}>
                 <div className="schedule-option-title"><span>Timer</span>{mode === 'after' && <span className="schedule-selected-label">Selected</span>}</div>
@@ -620,6 +677,17 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
         </form>
 
         <section className="panel reminder-list-panel">
+          <div className="reminder-queue-notices">
+            <div className={`notification-state ${permission === 'granted' ? 'enabled' : ''}`}>
+              {permission === 'granted' ? <BellRing size={14} /> : <Bell size={14} />}
+              <span>{permission === 'granted' ? 'Desktop notifications enabled' : permission === 'denied' ? 'Desktop notifications blocked' : permission === 'unsupported' ? 'Desktop notifications unavailable' : 'Desktop notifications off'}</span>
+              {permission !== 'granted' && permission !== 'unsupported' && <button onClick={enableNotifications}>{permission === 'denied' ? 'Enable sound' : 'Enable notifications and sound'}</button>}
+            </div>
+            {dueReminders.length > 0 && <div className="reminder-alert queue-due-alert" role="alert">
+              <BellRing size={15} />
+              <div><strong>{dueReminders.length === 1 ? 'Reminder due' : `${dueReminders.length} reminders due`}</strong><span>{dueReminders.map((reminder) => reminder.subject).join(' · ')}</span></div>
+            </div>}
+          </div>
           <div className="panelhead reminder-list-head"><div><div className="paneltitle">Reminder queue <span className="reminder-count">{activeCount}</span></div></div></div>
           <div className="reminder-columns">
             <button className="reminder-sort-heading" aria-sort={sortMode === 'priority' ? sortDirection === 'asc' ? 'ascending' : 'descending' : 'none'} onClick={() => chooseSort('priority')}>Priority{sortMode === 'priority' && (sortDirection === 'asc' ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}</button>
@@ -638,7 +706,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
               <div className="reminder-copy"><button className="reminder-subject" aria-expanded={expanded} aria-controls={`reminder-details-${reminder.id}`} onClick={() => toggleReminderExpanded(reminder.id)}><span>{reminder.subject}</span>{expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button></div>
               <div className={`remaining-time${isDue ? ' due' : ''}`}>{reminder.done ? 'Complete' : isPaused ? `Paused · ${durationLabel(reminder.pausedRemainingMs ?? 0)}` : remainingLabel(reminder.dueAt, now)}</div>
               <div className="reminder-actions"><button className="icon-action edit-action" aria-label={`Edit ${reminder.subject}`} title="Edit reminder" onClick={() => editReminder(reminder)}><Pencil size={15} /></button>{!reminder.done && <><button className="icon-action pause-action" aria-label={`${isPaused ? 'Resume' : 'Pause'} ${reminder.subject}`} title={isPaused ? 'Resume timer' : 'Pause timer'} onClick={() => togglePaused(reminder.id)}>{isPaused ? <Play size={15} /> : <Pause size={15} />}</button><button className={`icon-action complete-action${completePending ? ' confirming' : ''}`} aria-label={completePending ? `Cancel scheduled completion for ${reminder.subject}` : `Complete ${reminder.subject}`} title={completePending ? 'Cancel completion' : 'Mark complete'} onMouseEnter={() => pausePendingAction(reminder.id, 'complete')} onMouseLeave={() => resumePendingAction(reminder.id, 'complete')} onClick={(event) => requestReminderAction(reminder.id, 'complete', event.currentTarget.matches(':hover'))}><Check size={16} /></button></>}<button className={`icon-action delete-action${deletePending ? ' confirming' : ''}`} aria-label={deletePending ? `Cancel scheduled deletion for ${reminder.subject}` : `Delete ${reminder.subject}`} title={deletePending ? 'Cancel deletion' : 'Delete reminder'} onMouseEnter={() => pausePendingAction(reminder.id, 'delete')} onMouseLeave={() => resumePendingAction(reminder.id, 'delete')} onClick={(event) => requestReminderAction(reminder.id, 'delete', event.currentTarget.matches(':hover'))}><Trash2 size={16} /></button></div>
-              {expanded && <div className="reminder-details" id={`reminder-details-${reminder.id}`}>{reminder.description && <p>{reminder.description}</p>}<div className="reminder-meta"><span><Clock3 size={12} />{reminder.mode === 'after' ? `After ${durationLabel(reminder.durationSeconds * 1000)}` : `At ${reminder.clockTime}`}</span><span>Due {clockLabel(reminder.dueAt)}</span></div></div>}
+              {expanded && <div className="reminder-details" id={`reminder-details-${reminder.id}`}>{reminder.description && <div className="reminder-rich-content" dangerouslySetInnerHTML={{ __html: sanitizeDescriptionHtml(reminder.description) }} />}<div className="reminder-meta"><span><Clock3 size={12} />{reminder.mode === 'after' ? `After ${durationLabel(reminder.durationSeconds * 1000)}` : `At ${reminder.clockTime}`}</span><span>Due {clockLabel(reminder.dueAt)}</span></div></div>}
             </article>;
           })}</div> : <div className="reminder-empty"><Clock3 size={21} /><strong>No reminders yet</strong><span>Add one here or import a saved reminder file.</span></div>}
         </section>
