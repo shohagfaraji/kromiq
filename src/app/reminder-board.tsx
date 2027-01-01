@@ -106,7 +106,7 @@ type SortDirection = 'asc' | 'desc';
 type ReminderFile = {
   format: 'kromiq-reminders';
   version: 1;
-  reminders: Array<Pick<Reminder, 'priority' | 'subject' | 'description' | 'mode' | 'durationInput' | 'durationSeconds' | 'clockTime'>>;
+  reminders: Array<Pick<Reminder, 'priority' | 'subject' | 'description' | 'mode' | 'durationInput' | 'durationSeconds' | 'clockTime'> & { done?: boolean }>;
 };
 
 const storageKey = 'kromiq-reminders-v1';
@@ -198,9 +198,6 @@ function ClockPicker({ value, onChange }: { value: string; onChange: (value: str
   const clockLabels = activePart === 'hour'
     ? Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: String(index + 1).padStart(2, '0'), radius: 78 }))
     : Array.from({ length: 12 }, (_, index) => ({ value: index * 5, label: String(index * 5).padStart(2, '0'), radius: 78 }));
-  const selectedAngle = activePart === 'hour' ? (hour12 % 12) * 30 : minute * 6;
-  const handRadius = 78;
-
   function update(nextHour: number, nextMinute: number) {
     onChange(`${String(nextHour).padStart(2, '0')}:${String(nextMinute).padStart(2, '0')}`);
   }
@@ -210,8 +207,7 @@ function ClockPicker({ value, onChange }: { value: string; onChange: (value: str
       <div className="clock-digital"><button className={activePart === 'hour' ? 'active' : ''} onClick={() => setActivePart('hour')} type="button">{String(hour12).padStart(2, '0')}</button><span>:</span><button className={activePart === 'minute' ? 'active' : ''} onClick={() => setActivePart('minute')} type="button">{String(minute).padStart(2, '0')}</button><span className="clock-period">{hour < 12 ? 'AM' : 'PM'}</span></div>
     </div>
     <div className="clock-face" role="group" aria-label={`Choose ${activePart}`}>
-      <div className="clock-hand" style={{ height: `${handRadius}px`, transform: `rotate(${selectedAngle}deg)` }} />
-      <div className="clock-hub" />
+      <div className="clock-center-unit" aria-hidden="true">{activePart === 'hour' ? 'HH' : 'MM'}</div>
       {clockLabels.map((item) => {
         const angle = activePart === 'hour' ? (item.value % 12) * 30 : item.value * 6;
         const radians = (angle - 90) * Math.PI / 180;
@@ -261,6 +257,7 @@ function validReminderInput(value: unknown): value is ReminderFile['reminders'][
     && typeof reminder.description === 'string'
     && (reminder.mode === 'after' || reminder.mode === 'clock')
     && typeof reminder.durationInput === 'string'
+    && (reminder.done === undefined || typeof reminder.done === 'boolean')
     && Number.isFinite(reminder.durationSeconds) && (reminder.mode === 'clock' || Number(reminder.durationSeconds) > 0)
     && typeof reminder.clockTime === 'string' && /^\d{2}:\d{2}$/.test(reminder.clockTime)
     && hour >= 0 && hour < 24 && minute >= 0 && minute < 60;
@@ -299,6 +296,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
   const importRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const subjectInputRef = useRef<HTMLInputElement>(null);
+  const descriptionInputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     try {
@@ -462,7 +460,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
     const payload: ReminderFile = {
       format: 'kromiq-reminders',
       version: 1,
-      reminders: reminders.filter((reminder) => !reminder.done).map(({ priority: savedPriority, subject: savedSubject, description: savedDescription, mode: savedMode, durationInput: savedDurationInput, durationSeconds: savedDurationSeconds, clockTime: savedClockTime }) => ({
+      reminders: reminders.map(({ priority: savedPriority, subject: savedSubject, description: savedDescription, mode: savedMode, durationInput: savedDurationInput, durationSeconds: savedDurationSeconds, clockTime: savedClockTime, done }) => ({
         priority: savedPriority,
         subject: savedSubject,
         description: savedDescription,
@@ -470,6 +468,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
         durationInput: savedDurationInput,
         durationSeconds: savedDurationSeconds,
         clockTime: savedClockTime,
+        done,
       })),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -479,7 +478,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
     link.download = `kromiq-reminders-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
     URL.revokeObjectURL(url);
-    setNotice(`${payload.reminders.length} unfinished reminder${payload.reminders.length === 1 ? '' : 's'} exported.`);
+    setNotice(`${payload.reminders.length} reminder${payload.reminders.length === 1 ? '' : 's'} exported.`);
   }
 
   async function importReminders(event: React.ChangeEvent<HTMLInputElement>) {
@@ -491,7 +490,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
         setNotice('That file is not a valid Kromiq reminders export.');
         return;
       }
-      const imported = parsed.reminders.map((reminder) => makeReminder(reminder));
+      const imported = parsed.reminders.map((reminder) => ({ ...makeReminder(reminder), done: reminder.done ?? false }));
       setReminders((current) => [...current, ...imported]);
       setPriority(String(nextPriority([...reminders, ...imported])));
       setNotice(`${imported.length} reminder${imported.length === 1 ? '' : 's'} imported. Relative timers restarted; clock reminders use their next occurrence.`);
@@ -517,7 +516,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
       setPendingActions((current) => current.filter((pending) => pending.id !== id || pending.action !== action));
       return;
     }
-    setPendingActions((current) => [...current.filter((pending) => pending.id !== id || pending.action !== action), { id, action, expiresAt: timestamp + 5000, pausedRemainingMs: pointerOverButton ? 5000 : null }]);
+    setPendingActions((current) => [...current.filter((pending) => pending.id !== id || pending.action !== action), { id, action, expiresAt: timestamp + 3000, pausedRemainingMs: pointerOverButton ? 3000 : null }]);
     setNow(timestamp);
   }
 
@@ -603,8 +602,8 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
         <form className="panel reminder-form" ref={formRef} onSubmit={addReminder}>
           <div className="panelhead"><div><div className="paneltitle">{editingReminderId ? 'Edit reminder' : 'New reminder'}</div></div></div>
           <div className="reminder-form-body">
-            <label className="reminder-field"><span>Subject</span><input ref={subjectInputRef} value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="What needs your attention?" maxLength={120} required /></label>
-            <label className="reminder-field"><span>Description</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Add any details you will need later" rows={3} maxLength={1000} /></label>
+            <label className="reminder-field"><span>Subject</span><input ref={subjectInputRef} value={subject} onChange={(event) => setSubject(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); descriptionInputRef.current?.focus(); } }} placeholder="What needs your attention?" maxLength={120} required /></label>
+            <label className="reminder-field"><span>Description</span><textarea ref={descriptionInputRef} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Add any details you will need later" rows={3} maxLength={1000} /></label>
             <div className="timer-priority-row">
               <div className={`schedule-option timer-option${mode === 'after' ? ' selected' : ''}`} tabIndex={0} role="group" aria-label={`Timer schedule${mode === 'after' ? ', selected' : ''}`} onClick={() => setMode('after')} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setMode('after'); } }}>
                 <div className="schedule-option-title"><span>Timer</span>{mode === 'after' && <span className="schedule-selected-label">Selected</span>}</div>

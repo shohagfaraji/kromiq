@@ -159,7 +159,7 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   const [inputMode, setInputMode] = useState<InputMode>('generate');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
-  const [screen, setScreen] = useState<'roster' | 'reminders'>('roster');
+  const [screen, setScreen] = useState<'roster' | 'reminders'>('reminders');
 
   useEffect(() => {
     if (window.localStorage.getItem('kromiq-theme') === 'dark') {
@@ -299,8 +299,8 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><span className="brandmark">k</span>kromiq</div>
         <div className="navlabel">WORKSPACE</div>
-        <button className={`navitem${screen === 'roster' ? ' active' : ''}`} onClick={() => setScreen('roster')}><ClipboardList size={16} />Roster builder</button>
         <button className={`navitem${screen === 'reminders' ? ' active' : ''}`} onClick={() => setScreen('reminders')}><CalendarDays size={16} />Reminders</button>
+        <button className={`navitem${screen === 'roster' ? ' active' : ''}`} onClick={() => setScreen('roster')}><ClipboardList size={16} />Roster builder</button>
         <button className="theme-toggle" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} aria-pressed={theme === 'dark'}>
           {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
