@@ -437,6 +437,9 @@ video {
 [hidden]:where(:not([hidden="until-found"])) {
   display: none;
 }
+.fixed{
+  position: fixed;
+}
 .block{
   display: block;
 }
@@ -445,9 +448,6 @@ video {
 }
 .hidden{
   display: none;
-}
-.italic{
-  font-style: italic;
 }
 .filter{
   filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
@@ -617,24 +617,33 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3p
 .reminder-field textarea { min-height: 72px; resize: vertical; line-height: 1.5; }
 .rich-editor { overflow: hidden; border: 1px solid #dce5ec; border-radius: 7px; background: #fbfcfd; transition: border-color .15s, box-shadow .15s; }
 .rich-editor:focus-within { border-color: #68aeba; box-shadow: 0 0 0 3px rgba(32,145,163,.1); }
-.rich-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 5px 6px; border-bottom: 1px solid #e2e8ef; background: #f3f6f8; }
-.rich-toolbar button { display: grid; min-width: 27px; height: 26px; padding: 0 6px; place-items: center; border: 1px solid transparent; border-radius: 5px; color: #526b7c; background: transparent; font-size: 11px; font-weight: 700; }
+.rich-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 7px; border-bottom: 1px solid #e2e8ef; background: #f3f6f8; }
+.rich-tool-group { display: inline-flex; align-items: center; gap: 2px; padding-right: 6px; border-right: 1px solid #d8e1e7; }
+.rich-tool-group:last-child { padding-right: 0; border-right: 0; }
+.rich-toolbar button { display: inline-flex; min-width: 27px; height: 26px; align-items: center; justify-content: center; gap: 5px; padding: 0 7px; border: 1px solid transparent; border-radius: 5px; color: #526b7c; background: transparent; font-size: 10px; font-weight: 700; white-space: nowrap; }
 .rich-toolbar button:hover { border-color: #d4e1e7; color: #176d7c; background: #fff; }
 .rich-toolbar button:focus-visible { outline: 2px solid rgba(32,145,163,.28); outline-offset: 1px; }
-.rich-toolbar-divider { width: 1px; height: 17px; margin: 0 3px; background: #d8e1e7; }
-.rich-description { min-height: 76px; max-height: 180px; overflow: auto; padding: 9px 10px; outline: 0; color: #263f51; background: #fbfcfd; font-size: 11px; font-weight: 500; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rich-description:empty::before { color: #a3afba; content: attr(data-placeholder); pointer-events: none; }
-.rich-description ul, .reminder-rich-content ul { margin: 5px 0; padding-left: 22px; list-style: disc outside; }
-.rich-description ol, .reminder-rich-content ol { margin: 5px 0; padding-left: 22px; list-style: decimal outside; }
-.rich-description ul ul, .reminder-rich-content ul ul { list-style-type: circle; }
-.rich-description ol ol, .reminder-rich-content ol ol { list-style-type: lower-alpha; }
-.rich-description li, .reminder-rich-content li { padding-left: 2px; }
-.rich-description font[size="2"], .reminder-rich-content font[size="2"] { font-size: 10px; }
-.rich-description font[size="3"], .reminder-rich-content font[size="3"] { font-size: 12px; }
-.rich-description font[size="4"], .reminder-rich-content font[size="4"] { font-size: 14px; }
-.rich-description font[size="5"], .reminder-rich-content font[size="5"] { font-size: 17px; }
-.rich-description font[size="6"], .reminder-rich-content font[size="6"] { font-size: 20px; }
-.rich-description font[size="7"], .reminder-rich-content font[size="7"] { font-size: 24px; }
+.rich-description-source { display: block; width: 100%; min-height: 108px; max-height: 220px; padding: 10px 11px; resize: vertical; border: 0; border-radius: 0; outline: none; color: #263f51; background: #fbfcfd; font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; -moz-tab-size: 4; -o-tab-size: 4; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rich-description-preview { position: relative; max-height: 210px; overflow: auto; padding: 22px 10px 10px; border-top: 1px solid #e2e8ef; background: #fff; }
+.rich-preview-label { position: absolute; top: 7px; left: 10px; color: #8797a3; font-size: 8px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+.rich-description-preview .reminder-rich-content { min-height: 20px; }
+.reminder-rich-content ul { margin: 5px 0; padding-left: 22px; list-style: disc outside; }
+.reminder-rich-content ol { margin: 5px 0; padding-left: 22px; list-style: decimal outside; }
+.reminder-rich-content ul ul { list-style-type: circle; }
+.reminder-rich-content ol ol { list-style-type: lower-alpha; }
+.reminder-rich-content li { padding-left: 2px; }
+.text-size-small { font-size: 10px; }
+.text-size-normal { font-size: 12px; }
+.text-size-large { font-size: 17px; }
+.rich-description-source + .rich-description-preview .reminder-rich-content p { margin: 0 0 7px; }
+.rich-description-preview .reminder-rich-content > :last-child { margin-bottom: 0; }
+.reminder-rich-content pre { width: 100%; margin: 6px 0; padding: 10px 12px; overflow: auto; border: 1px solid #cbd8e2; border-radius: 7px; color: #1d3445; background: #e3ebf2; font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; -moz-tab-size: 4; -o-tab-size: 4; tab-size: 4; text-align: left; white-space: pre; }
+.reminder-rich-content pre code { color: inherit; font: inherit; }
+.code-keyword { color: #155fca; font-weight: 700; }
+.code-function { color: #8a48a8; }
+.code-string { color: #a34816; }
+.code-comment { color: #66816b; font-style: italic; }
+.code-number { color: #a13f92; }
 .reminder-field input:focus, .reminder-field textarea:focus, .reminder-field select:focus, .sort-control select:focus { border-color: #68aeba; background: #fff; box-shadow: 0 0 0 3px rgba(32,145,163,.1); }
 .reminder-field input::-moz-placeholder, .reminder-field textarea::-moz-placeholder { color: #a3afba; }
 .reminder-field input::placeholder, .reminder-field textarea::placeholder { color: #a3afba; }
@@ -717,6 +726,13 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3p
 .reminder-rich-content { color: #53697b; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
 .reminder-rich-content > :first-child { margin-top: 0; }
 .reminder-rich-content > :last-child { margin-bottom: 0; }
+.reminder-code-block { margin: 8px 0; overflow: hidden; border: 1px solid #cbd8e2; border-radius: 8px; background: #e3ebf2; }
+.reminder-code-head { display: flex; align-items: center; justify-content: space-between; min-height: 27px; padding: 5px 9px; border-bottom: 1px solid #cbd8e2; color: #526b7e; background: #d8e3ec; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.reminder-code-head button { padding: 3px 7px; border: 1px solid #d3dee6; border-radius: 5px; color: #38576b; background: #fff; font-size: 9px; font-weight: 600; }
+.reminder-code-head button:hover { border-color: #91bbc5; color: var(--accent-strong); }
+.reminder-code-head button.copied { border-color: #9bc8ac; color: #23663d; background: #e9f6ed; animation: copy-confirm .22s ease-out; }
+.reminder-code-head button.copy-failed { border-color: #dfaaa1; color: #873a31; background: #f8e9e6; }
+.reminder-rich-content .reminder-code-block pre { margin: 0; border: 0; border-radius: 0; }
 .reminder-meta { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 7px; color: #8493a0; font-size: 9px; }
 .reminder-meta span { display: inline-flex; align-items: center; gap: 4px; }
 .remaining-time { color: #36556a; font: 700 10px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; white-space: nowrap; }
@@ -750,6 +766,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3p
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes shrink-confirm-border { from { --confirm-progress: 100%; } to { --confirm-progress: 0%; } }
+@keyframes copy-confirm { from { transform: scale(.94); } to { transform: scale(1); } }
 
 @media (max-width: 1180px) {
   .main { padding-right: 24px; padding-left: 24px; }
@@ -903,9 +920,21 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3p
 :root[data-theme="dark"] .rich-toolbar { border-bottom-color: #2b4050; background: #142431; }
 :root[data-theme="dark"] .rich-toolbar button { color: #b9c8d3; }
 :root[data-theme="dark"] .rich-toolbar button:hover { border-color: #355761; color: #91dce5; background: #1a303c; }
-:root[data-theme="dark"] .rich-toolbar-divider { background: #2b4050; }
-:root[data-theme="dark"] .rich-description { color: #dce6ed; background: #0f1d28; }
-:root[data-theme="dark"] .rich-description:empty::before { color: #708494; }
+:root[data-theme="dark"] .rich-tool-group { border-right-color: #2b4050; }
+:root[data-theme="dark"] .rich-description-source { color: #dce6ed; background: #0f1d28; }
+:root[data-theme="dark"] .rich-description-preview { border-top-color: #2b4050; background: #142431; }
+:root[data-theme="dark"] .rich-preview-label { color: #8da1af; }
+:root[data-theme="dark"] .reminder-rich-content pre, :root[data-theme="dark"] .reminder-code-block { border-color: #344d5d; color: #e4edf4; background: #10202c; }
+:root[data-theme="dark"] .reminder-code-head { border-bottom-color: #344d5d; color: #b4c6d2; background: #182e3b; }
+:root[data-theme="dark"] .reminder-code-head button { border-color: #344b5a; color: #c8d7e0; background: #1a2d39; }
+:root[data-theme="dark"] .reminder-code-head button:hover { border-color: #4a9aa7; color: #91dce5; }
+:root[data-theme="dark"] .reminder-code-head button.copied { border-color: #427452; color: #b9e9c6; background: #1d3928; }
+:root[data-theme="dark"] .reminder-code-head button.copy-failed { border-color: #774943; color: #ffc0b8; background: #3a2422; }
+:root[data-theme="dark"] .code-keyword { color: #7eb3ff; }
+:root[data-theme="dark"] .code-function { color: #d2a1f2; }
+:root[data-theme="dark"] .code-string { color: #e5a571; }
+:root[data-theme="dark"] .code-comment { color: #8fb99a; }
+:root[data-theme="dark"] .code-number { color: #df9adb; }
 :root[data-theme="dark"] .priority-wheel { border-color: #2b4050; color: #708494; background: #0f1d28; }
 :root[data-theme="dark"] .priority-wheel strong { border-color: #3a5969; color: #effbff; background: #203b48; }
 :root[data-theme="dark"] .priority-wheel:hover { border-color: #4a9aa7; }

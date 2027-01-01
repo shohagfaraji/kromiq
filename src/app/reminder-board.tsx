@@ -6,6 +6,7 @@ import {
   BellRing,
   Bold,
   Check,
+  Code2,
   ChevronDown,
   ChevronUp,
   Clock3,
@@ -26,9 +27,19 @@ type ReminderMode = 'after' | 'clock';
 type PendingReminderAction = { id: string; action: 'complete' | 'delete'; expiresAt: number; pausedRemainingMs: number | null };
 
 function sanitizeDescriptionHtml(value: string) {
-  const withoutActiveContent = value.replace(/<(script|style|iframe|object|embed|svg|math)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  const withoutActiveContent = value.replace(/<(script|style|iframe|object|embed|svg|math)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/```(python|py|sql|text)?[ \t]*\r?\n([\s\S]*?)```/gi, (_match, language: string | undefined, source: string) => `<pre data-language="${normalizeCodeLanguage(language)}"><code>${escapeCode(source)}</code></pre>`);
+  const codeBlocks: string[] = [];
+  const withCodePlaceholders = withoutActiveContent.replace(/<pre\b([^>]*)>([\s\S]*?)<\/pre\s*>/gi, (_match, attributes: string, content: string) => {
+    const language = /data-language=["']?(python|sql|text)["']?/i.exec(attributes)?.[1]?.toLowerCase() ?? 'text';
+    const source = content.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:div|p)>/gi, '\n').replace(/<[^>]*>/g, '')
+      .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
+    const marker = `KROMIQCODEBLOCK${codeBlocks.length}END`;
+    codeBlocks.push(`<pre data-language="${language}"><code>${highlightCode(source, language)}</code></pre>`);
+    return marker;
+  });
   const allowed = new Set(['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'ul', 'ol', 'li', 'p', 'div', 'br', 'span', 'font']);
-  return withoutActiveContent.replace(/<\/?([a-z][\w-]*)\b([^>]*)>/gi, (tag, rawName: string, attributes: string) => {
+  const sanitized = withCodePlaceholders.replace(/<\/?([a-z][\w-]*)\b([^>]*)>/gi, (tag, rawName: string, attributes: string) => {
     const name = rawName.toLowerCase();
     if (!allowed.has(name)) return '';
     if (tag.startsWith('</')) return `</${name}>`;
@@ -39,53 +50,224 @@ function sanitizeDescriptionHtml(value: string) {
     if (name === 'span' && /text-decoration\s*:\s*line-through/i.test(attributes)) return '<span style="text-decoration: line-through;">';
     return name === 'br' ? '<br>' : `<${name}>`;
   }).replace(/(?:<br>\s*){3,}/g, '<br><br>');
+  return sanitized.replace(/KROMIQCODEBLOCK(\d+)END/g, (_marker, index: string) => codeBlocks[Number(index)] ?? '');
 }
 
-function RichDescriptionEditor({ value, onChange, editorRef }: { value: string; onChange: (value: string) => void; editorRef: React.RefObject<HTMLDivElement | null> }) {
-  useEffect(() => {
-    if (editorRef.current) editorRef.current.innerHTML = sanitizeDescriptionHtml(value);
-  }, []);
+function escapeCode(value: string) {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 
-  function format(command: string, argument?: string) {
-    editorRef.current?.focus();
-    document.execCommand(command, false, argument);
-    if (editorRef.current) onChange(sanitizeDescriptionHtml(editorRef.current.innerHTML));
+function normalizeCodeLanguage(language?: string) {
+  const normalized = language?.toLowerCase();
+  return normalized === 'python' || normalized === 'py' ? 'python' : normalized === 'sql' ? 'sql' : 'text';
+}
+
+function highlightCode(source: string, language: string) {
+  if (language === 'text') return escapeCode(source);
+  const pythonKeywords = 'and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield';
+  const sqlKeywords = 'add|all|alter|and|as|asc|between|by|case|cast|check|column|constraint|count|create|cross|database|date|default|delete|desc|distinct|drop|else|end|exists|false|fetch|foreign|from|full|group|having|in|index|inner|insert|into|is|join|key|left|like|limit|not|null|offset|on|or|order|outer|primary|references|right|select|set|table|then|true|union|unique|update|values|varchar|when|where|with';
+  const keywordPattern = language === 'python' ? pythonKeywords : sqlKeywords;
+  const builtinPattern = language === 'python' ? 'abs|bool|dict|enumerate|float|int|len|list|map|max|min|open|print|range|set|sorted|str|sum|tuple|type|zip' : 'avg|coalesce|concat|lower|max|min|now|round|sum|upper';
+  const tokenPattern = language === 'python'
+    ? /(#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b)/g
+    : /(--[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b)/g;
+  let result = '';
+  let lastIndex = 0;
+  for (const match of source.matchAll(tokenPattern)) {
+    const token = match[0];
+    const index = match.index ?? 0;
+    result += escapeCode(source.slice(lastIndex, index));
+    let className = '';
+    if ((language === 'python' && token.startsWith('#')) || (language === 'sql' && (token.startsWith('--') || token.startsWith('/*')))) className = 'code-comment';
+    else if (/^["']/.test(token)) className = 'code-string';
+    else if (/^\d/.test(token)) className = 'code-number';
+    else if (new RegExp(`^(?:${keywordPattern})$`, 'i').test(token)) className = 'code-keyword';
+    else if (new RegExp(`^(?:${builtinPattern})$`, 'i').test(token) || (/[A-Za-z_]\w*/.test(token) && source.slice(index + token.length).match(/^\s*\(/))) className = 'code-function';
+    result += className ? `<span class="${className}">${escapeCode(token)}</span>` : escapeCode(token);
+    lastIndex = index + token.length;
+  }
+  return result + escapeCode(source.slice(lastIndex));
+}
+
+function markdownInline(value: string) {
+  return escapeCode(value)
+    .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+    .replace(/\[\[size=(small|normal|large)\]\]([\s\S]*?)\[\[\/size\]\]/gi, (_match, size: string, text: string) => `<span class="text-size-${size.toLowerCase()}">${text}</span>`)
+    .replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/~~([\s\S]+?)~~/g, '<s>$1</s>')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+}
+
+function renderDescriptionMarkup(value: string) {
+  if (/<(?:p|div|strong|b|em|i|ul|ol|li|pre|font|span)\b/i.test(value)) return sanitizeDescriptionHtml(value);
+  const lines = value.replace(/\r/g, '').split('\n');
+  const output: string[] = [];
+  for (let index = 0; index < lines.length;) {
+    const fence = /^\s*```\s*([a-z]+)?\s*$/i.exec(lines[index]);
+    if (fence || /^\s*```/.test(lines[index])) {
+      const language = normalizeCodeLanguage(fence?.[1]);
+      let end = index + 1;
+      while (end < lines.length && lines[end].trim() !== '```') end += 1;
+      const hasClosingFence = end < lines.length;
+      const codeEnd = hasClosingFence ? end : lines.length;
+      output.push(`<pre data-language="${language}"><code>${highlightCode(lines.slice(index + 1, codeEnd).join('\n'), language)}</code></pre>`);
+      index = hasClosingFence ? end + 1 : lines.length;
+      continue;
+    }
+    const unordered = /^\s*[-*+]\s+/.test(lines[index]);
+    const ordered = /^\s*\d+[.)]\s+/.test(lines[index]);
+    if (unordered || ordered) {
+      const items: string[] = [];
+      while (index < lines.length && (unordered ? /^\s*[-*+]\s+/.test(lines[index]) : /^\s*\d+[.)]\s+/.test(lines[index]))) {
+        items.push(`<li>${markdownInline(lines[index].replace(unordered ? /^\s*[-*+]\s+/ : /^\s*\d+[.)]\s+/, ''))}</li>`);
+        index += 1;
+      }
+      output.push(`<${unordered ? 'ul' : 'ol'}>${items.join('')}</${unordered ? 'ul' : 'ol'}>`);
+      continue;
+    }
+    if (!lines[index].trim()) { index += 1; continue; }
+    const paragraph: string[] = [];
+    while (index < lines.length && lines[index].trim() && !/^```/.test(lines[index]) && !/^\s*[-*+]\s+/.test(lines[index]) && !/^\s*\d+[.)]\s+/.test(lines[index])) {
+      paragraph.push(markdownInline(lines[index]));
+      index += 1;
+    }
+    output.push(`<p>${paragraph.join('<br>')}</p>`);
+  }
+  return output.join('');
+}
+
+function htmlDescriptionToMarkdown(value: string) {
+  if (!/<[a-z][\s\S]*>/i.test(value)) return value;
+  const safe = sanitizeDescriptionHtml(value);
+  return safe
+    .replace(/<pre data-language="(python|sql|text)"><code>([\s\S]*?)<\/code><\/pre>/gi, (_match, language: string, code: string) => `\n\`\`\`${language === 'text' ? '' : language}\n${code.replace(/<span class="[^"]+">([\s\S]*?)<\/span>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")}\n\`\`\`\n`)
+    .replace(/<(?:strong|b)>([\s\S]*?)<\/(?:strong|b)>/gi, '**$1**')
+    .replace(/<(?:em|i)>([\s\S]*?)<\/(?:em|i)>/gi, '*$1*')
+    .replace(/<(?:s|strike|del)>([\s\S]*?)<\/(?:s|strike|del)>/gi, '~~$1~~')
+    .replace(/<li>([\s\S]*?)<\/li>/gi, '- $1\n')
+    .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:p|div|ul|ol)>/gi, '\n').replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+}
+
+function RichDescriptionView({ value, allowCopy = false }: { value: string; allowCopy?: boolean }) {
+  const [copyFeedback, setCopyFeedback] = useState<{ index: number; copied: boolean } | null>(null);
+  const blocks = renderDescriptionMarkup(value).split(/(<pre data-language="(?:python|sql|text)"><code>[\s\S]*?<\/code><\/pre>)/g).filter(Boolean);
+  const decodeCode = (html: string) => html.replace(/<span class="[^"]+">([\s\S]*?)<\/span>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  async function copyCode(index: number, html: string) {
+    const code = decodeCode(html);
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopyFeedback({ index, copied: true });
+    } catch {
+      const fallback = document.createElement('textarea');
+      fallback.value = code;
+      fallback.style.position = 'fixed';
+      fallback.style.opacity = '0';
+      document.body.append(fallback);
+      fallback.select();
+      const copied = document.execCommand('copy');
+      fallback.remove();
+      setCopyFeedback({ index, copied });
+    }
+    window.setTimeout(() => setCopyFeedback((current) => current?.index === index ? null : current), 1800);
+  }
+  return <div className="reminder-rich-content">{blocks.map((block, index) => {
+    const codeMatch = /^<pre data-language="(python|sql|text)"><code>([\s\S]*?)<\/code><\/pre>$/.exec(block);
+    if (!codeMatch) return <div key={index} dangerouslySetInnerHTML={{ __html: block }} />;
+    const [, language, html] = codeMatch;
+    const languageLabel = language === 'text' ? 'CODE' : language;
+    if (!allowCopy) return <section className="reminder-code-block preview-code-block" key={index}>
+      <div className="reminder-code-head"><span>{languageLabel}</span></div>
+      <pre data-language={language}><code dangerouslySetInnerHTML={{ __html: html }} /></pre>
+    </section>;
+    return <section className="reminder-code-block" key={index}>
+      <div className="reminder-code-head"><span>{languageLabel}</span><button className={copyFeedback?.index === index ? copyFeedback.copied ? 'copied' : 'copy-failed' : ''} type="button" aria-live="polite" onClick={() => { void copyCode(index, html); }}>{copyFeedback?.index === index ? copyFeedback.copied ? 'Copied' : 'Copy failed' : 'Copy code'}</button></div>
+      <pre data-language={language}><code dangerouslySetInnerHTML={{ __html: html }} /></pre>
+    </section>;
+  })}</div>;
+}
+
+function RichDescriptionEditor({ value, onChange, editorRef }: { value: string; onChange: (value: string) => void; editorRef: React.RefObject<HTMLTextAreaElement | null> }) {
+  function replaceSelection(before: string, after = before, placeholder = 'text') {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    const selected = value.slice(start, end) || placeholder;
+    const replacement = `${before}${selected}${after}`;
+    onChange(value.slice(0, start) + replacement + value.slice(end));
+    window.requestAnimationFrame(() => {
+      editor.focus();
+      editor.setSelectionRange(start + before.length, start + before.length + selected.length);
+    });
   }
 
-  const buttons = [
-    { label: 'Bold', icon: <Bold size={14} />, command: 'bold' },
-    { label: 'Italic', icon: <Italic size={14} />, command: 'italic' },
-    { label: 'Strike through', icon: <Strikethrough size={14} />, command: 'strikeThrough' },
-    { label: 'Bulleted list', icon: <List size={14} />, command: 'insertUnorderedList' },
-    { label: 'Numbered list', icon: <ListOrdered size={14} />, command: 'insertOrderedList' },
-  ];
+  function prefixLines(prefix: string, placeholder: string) {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    const selected = value.slice(start, end) || placeholder;
+    const replacement = selected.split('\n').map((line) => `${prefix}${line}`).join('\n');
+    onChange(value.slice(0, start) + replacement + value.slice(end));
+    window.requestAnimationFrame(() => {
+      editor.focus();
+      editor.setSelectionRange(start, start + replacement.length);
+    });
+  }
+
+  function insertFence(language: 'python' | 'sql' | 'text') {
+    const opening = language === 'text' ? '```' : `\`\`\`${language}`;
+    replaceSelection(`${opening}\n`, '\n\`\`\`', '');
+  }
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Tab') return;
+    const editor = event.currentTarget;
+    const beforeCaret = value.slice(0, editor.selectionStart);
+    const fencesBefore = (beforeCaret.match(/```/g) ?? []).length;
+    if (fencesBefore % 2 === 0) return;
+    event.preventDefault();
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    const indent = event.shiftKey ? '' : '    ';
+    onChange(value.slice(0, start) + indent + value.slice(end));
+    window.requestAnimationFrame(() => editor.setSelectionRange(start + indent.length, start + indent.length));
+  }
 
   return <div className="rich-editor">
     <div className="rich-toolbar" role="toolbar" aria-label="Description formatting">
-      {buttons.map((button) => <button key={button.command} type="button" title={button.label} aria-label={button.label} onMouseDown={(event) => event.preventDefault()} onClick={() => format(button.command)}>{button.icon}</button>)}
-      <span className="rich-toolbar-divider" />
-      <button type="button" title="Smaller text" aria-label="Smaller text" onMouseDown={(event) => event.preventDefault()} onClick={() => format('fontSize', '2')}>A−</button>
-      <button type="button" title="Normal text size" aria-label="Normal text size" onMouseDown={(event) => event.preventDefault()} onClick={() => format('fontSize', '3')}>A</button>
-      <button type="button" title="Larger text" aria-label="Larger text" onMouseDown={(event) => event.preventDefault()} onClick={() => format('fontSize', '5')}>A+</button>
+      <div className="rich-tool-group">
+        <button type="button" title="Bold" aria-label="Bold" onMouseDown={(event) => event.preventDefault()} onClick={() => replaceSelection('**')}><Bold size={14} /></button>
+        <button type="button" title="Italic" aria-label="Italic" onMouseDown={(event) => event.preventDefault()} onClick={() => replaceSelection('*')}><Italic size={14} /></button>
+        <button type="button" title="Strikethrough" aria-label="Strikethrough" onMouseDown={(event) => event.preventDefault()} onClick={() => replaceSelection('~~')}><Strikethrough size={14} /></button>
+      </div>
+      <div className="rich-tool-group">
+        <button type="button" title="Bulleted list" aria-label="Bulleted list" onMouseDown={(event) => event.preventDefault()} onClick={() => prefixLines('- ', 'List item')}><List size={14} /></button>
+        <button type="button" title="Numbered list" aria-label="Numbered list" onMouseDown={(event) => event.preventDefault()} onClick={() => prefixLines('1. ', 'List item')}><ListOrdered size={14} /></button>
+      </div>
+      <div className="rich-tool-group rich-size-group">
+        <button type="button" title="Smaller text" aria-label="Smaller text" onMouseDown={(event) => event.preventDefault()} onClick={() => replaceSelection('[[size=small]]', '[[/size]]')}>A−</button>
+        <button type="button" title="Normal text size" aria-label="Normal text size" onMouseDown={(event) => event.preventDefault()} onClick={() => replaceSelection('[[size=normal]]', '[[/size]]')}>A</button>
+        <button type="button" title="Larger text" aria-label="Larger text" onMouseDown={(event) => event.preventDefault()} onClick={() => replaceSelection('[[size=large]]', '[[/size]]')}>A+</button>
+      </div>
+      <div className="rich-tool-group rich-code-group">
+        <button type="button" title="Python code block" onMouseDown={(event) => event.preventDefault()} onClick={() => insertFence('python')}><Code2 size={14} />Python</button>
+        <button type="button" title="SQL code block" onMouseDown={(event) => event.preventDefault()} onClick={() => insertFence('sql')}>SQL</button>
+        <button type="button" title="Plain code block" onMouseDown={(event) => event.preventDefault()} onClick={() => insertFence('text')}>Text</button>
+      </div>
     </div>
-    <div
+    <textarea
       ref={editorRef}
-      className="rich-description"
-      contentEditable
-      suppressContentEditableWarning
-      role="textbox"
+      className="rich-description-source"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      onKeyDown={handleKeyDown}
       aria-label="Reminder description"
-      aria-multiline="true"
-      data-placeholder="Add any details you will need later"
-      onInput={(event) => onChange(sanitizeDescriptionHtml(event.currentTarget.innerHTML))}
-      onPaste={(event) => {
-        event.preventDefault();
-        const html = event.clipboardData.getData('text/html');
-        const text = event.clipboardData.getData('text/plain');
-        document.execCommand('insertHTML', false, html ? sanitizeDescriptionHtml(html) : text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>'));
-        if (editorRef.current) onChange(sanitizeDescriptionHtml(editorRef.current.innerHTML));
-      }}
+      placeholder={'Add details, or type ```python, ```sql, or ```text for a code block'}
+      rows={5}
     />
+    {value.trim() && <div className="rich-description-preview"><span className="rich-preview-label">Preview</span><RichDescriptionView value={value} /></div>}
   </div>;
 }
 
@@ -366,7 +548,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
   const importRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const subjectInputRef = useRef<HTMLInputElement>(null);
-  const richDescriptionRef = useRef<HTMLDivElement>(null);
+  const richDescriptionRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     try {
@@ -485,7 +667,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
     if (!Number.isInteger(parsedPriority) || !subject.trim() || (mode === 'after' && parsedDuration === null)) return;
     if (editingReminderId) {
       const updated = reminders.map((reminder) => reminder.id === editingReminderId
-        ? { ...reminder, priority: parsedPriority, subject: subject.trim(), description: sanitizeDescriptionHtml(description), mode, durationInput: durationInput.trim(), durationSeconds: parsedDuration ?? 0, clockTime, dueAt: scheduleTime(mode, parsedDuration ?? 0, clockTime), notifiedAt: null, pausedRemainingMs: null }
+        ? { ...reminder, priority: parsedPriority, subject: subject.trim(), description: description.trim(), mode, durationInput: durationInput.trim(), durationSeconds: parsedDuration ?? 0, clockTime, dueAt: scheduleTime(mode, parsedDuration ?? 0, clockTime), notifiedAt: null, pausedRemainingMs: null }
         : reminder);
       setReminders(updated);
       setPriority(String(nextPriority(updated, parsedPriority + 1)));
@@ -495,7 +677,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
       setNotice('Reminder updated. Its schedule restarted.');
       return;
     }
-    const item = makeReminder({ priority: parsedPriority, subject: subject.trim(), description: sanitizeDescriptionHtml(description), mode, durationInput: durationInput.trim(), durationSeconds: parsedDuration ?? 0, clockTime });
+    const item = makeReminder({ priority: parsedPriority, subject: subject.trim(), description: description.trim(), mode, durationInput: durationInput.trim(), durationSeconds: parsedDuration ?? 0, clockTime });
     setReminders((current) => [...current, item]);
     setPriority(String(nextPriority([...reminders, item], parsedPriority + 1)));
     setSubject('');
@@ -507,7 +689,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
     setEditingReminderId(reminder.id);
     setPriority(String(reminder.priority));
     setSubject(reminder.subject);
-    setDescription(sanitizeDescriptionHtml(reminder.description));
+    setDescription(htmlDescriptionToMarkdown(reminder.description));
     setMode(reminder.mode);
     setDurationInput(durationLabel(reminder.durationSeconds * 1000));
     setClockTime(reminder.clockTime);
@@ -560,7 +742,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
         setNotice('That file is not a valid Kromiq reminders export.');
         return;
       }
-      const imported = parsed.reminders.map((reminder) => ({ ...makeReminder({ ...reminder, description: sanitizeDescriptionHtml(reminder.description) }), done: reminder.done ?? false }));
+      const imported = parsed.reminders.map((reminder) => ({ ...makeReminder(reminder), done: reminder.done ?? false }));
       setReminders((current) => [...current, ...imported]);
       setPriority(String(nextPriority([...reminders, ...imported])));
       setNotice(`${imported.length} reminder${imported.length === 1 ? '' : 's'} imported. Relative timers restarted; clock reminders use their next occurrence.`);
@@ -706,7 +888,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
               <div className="reminder-copy"><button className="reminder-subject" aria-expanded={expanded} aria-controls={`reminder-details-${reminder.id}`} onClick={() => toggleReminderExpanded(reminder.id)}><span>{reminder.subject}</span>{expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button></div>
               <div className={`remaining-time${isDue ? ' due' : ''}`}>{reminder.done ? 'Complete' : isPaused ? `Paused · ${durationLabel(reminder.pausedRemainingMs ?? 0)}` : remainingLabel(reminder.dueAt, now)}</div>
               <div className="reminder-actions"><button className="icon-action edit-action" aria-label={`Edit ${reminder.subject}`} title="Edit reminder" onClick={() => editReminder(reminder)}><Pencil size={15} /></button>{!reminder.done && <><button className="icon-action pause-action" aria-label={`${isPaused ? 'Resume' : 'Pause'} ${reminder.subject}`} title={isPaused ? 'Resume timer' : 'Pause timer'} onClick={() => togglePaused(reminder.id)}>{isPaused ? <Play size={15} /> : <Pause size={15} />}</button><button className={`icon-action complete-action${completePending ? ' confirming' : ''}`} aria-label={completePending ? `Cancel scheduled completion for ${reminder.subject}` : `Complete ${reminder.subject}`} title={completePending ? 'Cancel completion' : 'Mark complete'} onMouseEnter={() => pausePendingAction(reminder.id, 'complete')} onMouseLeave={() => resumePendingAction(reminder.id, 'complete')} onClick={(event) => requestReminderAction(reminder.id, 'complete', event.currentTarget.matches(':hover'))}><Check size={16} /></button></>}<button className={`icon-action delete-action${deletePending ? ' confirming' : ''}`} aria-label={deletePending ? `Cancel scheduled deletion for ${reminder.subject}` : `Delete ${reminder.subject}`} title={deletePending ? 'Cancel deletion' : 'Delete reminder'} onMouseEnter={() => pausePendingAction(reminder.id, 'delete')} onMouseLeave={() => resumePendingAction(reminder.id, 'delete')} onClick={(event) => requestReminderAction(reminder.id, 'delete', event.currentTarget.matches(':hover'))}><Trash2 size={16} /></button></div>
-              {expanded && <div className="reminder-details" id={`reminder-details-${reminder.id}`}>{reminder.description && <div className="reminder-rich-content" dangerouslySetInnerHTML={{ __html: sanitizeDescriptionHtml(reminder.description) }} />}<div className="reminder-meta"><span><Clock3 size={12} />{reminder.mode === 'after' ? `After ${durationLabel(reminder.durationSeconds * 1000)}` : `At ${reminder.clockTime}`}</span><span>Due {clockLabel(reminder.dueAt)}</span></div></div>}
+              {expanded && <div className="reminder-details" id={`reminder-details-${reminder.id}`}>{reminder.description && <RichDescriptionView value={reminder.description} allowCopy />}<div className="reminder-meta"><span><Clock3 size={12} />{reminder.mode === 'after' ? `After ${durationLabel(reminder.durationSeconds * 1000)}` : `At ${reminder.clockTime}`}</span><span>Due {clockLabel(reminder.dueAt)}</span></div></div>}
             </article>;
           })}</div> : <div className="reminder-empty"><Clock3 size={21} /><strong>No reminders yet</strong><span>Add one here or import a saved reminder file.</span></div>}
         </section>
