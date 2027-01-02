@@ -355,6 +355,8 @@ type Reminder = {
 };
 type SortMode = 'priority' | 'time';
 type SortDirection = 'asc' | 'desc';
+type ReminderFilter = 'all' | 'active' | 'due' | 'completed';
+type ImportPreview = { fileName: string; valid: ReminderFile['reminders']; invalidRows: number[] };
 type ReminderFile = {
   format: 'kromiq-reminders';
   version: 1;
@@ -406,6 +408,16 @@ function remainingLabel(dueAt: number, now: number) {
   const rest = seconds % 60;
   const clock = [hours, minutes, rest].map((part) => String(part).padStart(2, '0')).join(':');
   return days ? `${days}d ${clock}` : clock;
+}
+
+function overdueLabel(dueAt: number, now: number) {
+  const elapsedSeconds = Math.floor(Math.max(0, now - dueAt) / 1000);
+  const days = Math.floor(elapsedSeconds / 86_400);
+  const hours = Math.floor((elapsedSeconds % 86_400) / 3600);
+  const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+  const seconds = elapsedSeconds % 60;
+  const clock = [hours, minutes, seconds].map((part) => String(part).padStart(2, '0')).join(':');
+  return `Overdue ${days ? `${days}d ` : ''}${clock}`;
 }
 
 function durationLabel(totalMs: number) {
@@ -526,7 +538,7 @@ function isStoredReminder(value: unknown): value is Reminder {
     && (reminder.pausedRemainingMs === null || (Number.isFinite(reminder.pausedRemainingMs) && Number(reminder.pausedRemainingMs) >= 0));
 }
 
-export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => void }) {
+export default function ReminderBoard({ onReminderDue, onReminderOpen }: { onReminderDue: () => void; onReminderOpen: () => void }) {
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -539,9 +551,12 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
   const [clockTime, setClockTime] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('priority');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  const [reminderFilter, setReminderFilter] = useState<ReminderFilter>('all');
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [notice, setNotice] = useState('');
   const [pendingActions, setPendingActions] = useState<PendingReminderAction[]>([]);
   const [expandedReminderIds, setExpandedReminderIds] = useState<Set<string>>(() => new Set());
+  const [highlightedReminderId, setHighlightedReminderId] = useState<string | null>(null);
   const [permission, setPermission] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('default');
   const remindersRef = useRef<Reminder[]>([]);
   const audioRef = useRef<AudioContext | null>(null);
@@ -549,6 +564,11 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
   const formRef = useRef<HTMLFormElement>(null);
   const subjectInputRef = useRef<HTMLInputElement>(null);
   const richDescriptionRef = useRef<HTMLTextAreaElement>(null);
+  const highlightTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (highlightTimeoutRef.current !== null) window.clearTimeout(highlightTimeoutRef.current);
+  }, []);
 
   useEffect(() => {
     try {
@@ -589,12 +609,23 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
       due.forEach((reminder) => {
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           const notification = new Notification(`Reminder · ${reminder.subject}`, {
-            body: reminder.description || 'This reminder is due now.',
             tag: `kromiq-reminder-${reminder.id}`,
             requireInteraction: true,
           });
           notification.onclick = () => {
             window.focus();
+            onReminderOpen();
+            setReminderFilter('all');
+            setExpandedReminderIds((current) => new Set(current).add(reminder.id));
+            window.setTimeout(() => {
+              document.getElementById(`reminder-card-${reminder.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              if (highlightTimeoutRef.current !== null) window.clearTimeout(highlightTimeoutRef.current);
+              setHighlightedReminderId(reminder.id);
+              highlightTimeoutRef.current = window.setTimeout(() => {
+                setHighlightedReminderId((current) => current === reminder.id ? null : current);
+                highlightTimeoutRef.current = null;
+              }, 3100);
+            }, 120);
             notification.close();
           };
         }
@@ -738,19 +769,34 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
     if (!file) return;
     try {
       const parsed: unknown = JSON.parse(await file.text());
-      if (!isReminderFile(parsed) || !parsed.reminders.every(validReminderInput)) {
+      if (!isReminderFile(parsed)) {
         setNotice('That file is not a valid Kromiq reminders export.');
         return;
       }
-      const imported = parsed.reminders.map((reminder) => ({ ...makeReminder(reminder), done: reminder.done ?? false }));
-      setReminders((current) => [...current, ...imported]);
-      setPriority(String(nextPriority([...reminders, ...imported])));
-      setNotice(`${imported.length} reminder${imported.length === 1 ? '' : 's'} imported. Relative timers restarted; clock reminders use their next occurrence.`);
+      const valid: ReminderFile['reminders'] = [];
+      const invalidRows: number[] = [];
+      parsed.reminders.forEach((reminder, index) => {
+        if (validReminderInput(reminder)) valid.push(reminder);
+        else invalidRows.push(index + 1);
+      });
+      setImportPreview({ fileName: file.name, valid, invalidRows });
     } catch {
       setNotice('The reminder file could not be opened.');
     } finally {
       event.target.value = '';
     }
+  }
+
+  function confirmImport() {
+    if (!importPreview) return;
+    const imported = importPreview.valid.map((reminder) => ({ ...makeReminder(reminder), done: reminder.done ?? false }));
+    if (imported.length) {
+      setReminders((current) => [...current, ...imported]);
+      setPriority(String(nextPriority([...reminders, ...imported])));
+    }
+    const invalidCount = importPreview.invalidRows.length;
+    setNotice(`${imported.length} reminder${imported.length === 1 ? '' : 's'} imported${invalidCount ? `; ${invalidCount} invalid row${invalidCount === 1 ? '' : 's'} skipped` : ''}. Relative timers restarted; clock reminders use their next occurrence.`);
+    setImportPreview(null);
   }
 
   function completeReminder(id: string) {
@@ -815,6 +861,19 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
   });
   const dueReminders = reminders.filter((reminder) => !reminder.done && reminder.pausedRemainingMs === null && reminder.dueAt <= now);
   const activeCount = reminders.filter((reminder) => !reminder.done).length;
+  const completedCount = reminders.length - activeCount;
+  const visibleReminders = sortedReminders.filter((reminder) => {
+    if (reminderFilter === 'active') return !reminder.done;
+    if (reminderFilter === 'due') return !reminder.done && reminder.pausedRemainingMs === null && reminder.dueAt <= now;
+    if (reminderFilter === 'completed') return reminder.done;
+    return true;
+  });
+  const reminderFilters: Array<{ id: ReminderFilter; label: string; count: number }> = [
+    { id: 'all', label: 'All', count: reminders.length },
+    { id: 'active', label: 'Active', count: activeCount },
+    { id: 'due', label: 'Due', count: dueReminders.length },
+    { id: 'completed', label: 'Completed', count: completedCount },
+  ];
   const parsedDuration = parseDuration(durationInput);
   const durationValid = mode === 'clock' || parsedDuration !== null;
 
@@ -833,7 +892,7 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
         <div className="reminder-file-actions">
           <input ref={importRef} className="file-input-hidden" type="file" accept=".json,application/json" onChange={importReminders} />
           <button className="btn" onClick={() => importRef.current?.click()}><FileUp size={15} />Import file</button>
-          <button className="btn" onClick={exportReminders} disabled={!activeCount}><Download size={15} />Export reminders</button>
+          <button className="btn" onClick={exportReminders} disabled={!reminders.length}><Download size={15} />Export reminders</button>
         </div>
       </header>
 
@@ -870,29 +929,43 @@ export default function ReminderBoard({ onReminderDue }: { onReminderDue: () => 
               <div><strong>{dueReminders.length === 1 ? 'Reminder due' : `${dueReminders.length} reminders due`}</strong><span>{dueReminders.map((reminder) => reminder.subject).join(' · ')}</span></div>
             </div>}
           </div>
-          <div className="panelhead reminder-list-head"><div><div className="paneltitle">Reminder queue <span className="reminder-count">{activeCount}</span></div></div></div>
+          <div className="reminder-filters" role="group" aria-label="Filter reminders">
+            {reminderFilters.map((filter) => <button key={filter.id} className={`reminder-filter${reminderFilter === filter.id ? ' selected' : ''}`} type="button" aria-pressed={reminderFilter === filter.id} onClick={() => setReminderFilter(filter.id)}><span>{filter.label}</span><span className="reminder-filter-count">{filter.count}</span></button>)}
+          </div>
           <div className="reminder-columns">
             <button className="reminder-sort-heading" aria-sort={sortMode === 'priority' ? sortDirection === 'asc' ? 'ascending' : 'descending' : 'none'} onClick={() => chooseSort('priority')}>Priority{sortMode === 'priority' && (sortDirection === 'asc' ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}</button>
             <span>Reminder</span>
-            <button className="reminder-sort-heading" aria-sort={sortMode === 'time' ? sortDirection === 'asc' ? 'ascending' : 'descending' : 'none'} onClick={() => chooseSort('time')}>Time left{sortMode === 'time' && (sortDirection === 'asc' ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}</button>
+            <button className="reminder-sort-heading" aria-sort={sortMode === 'time' ? sortDirection === 'asc' ? 'ascending' : 'descending' : 'none'} onClick={() => chooseSort('time')}>Timer{sortMode === 'time' && (sortDirection === 'asc' ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}</button>
             <span>Controls</span>
           </div>
-          {sortedReminders.length ? <div className="reminder-list">{sortedReminders.map((reminder) => {
+          {visibleReminders.length ? <div className="reminder-list">{visibleReminders.map((reminder) => {
             const isPaused = reminder.pausedRemainingMs !== null;
             const isDue = !reminder.done && !isPaused && reminder.dueAt <= now;
+            const state = reminder.done ? 'completed' : isDue ? 'due' : isPaused ? 'paused' : 'running';
+            const stateLabel = reminder.done ? 'Completed' : isDue ? 'Due' : isPaused ? 'Paused' : 'Running';
             const completePending = pendingActions.some((pending) => pending.id === reminder.id && pending.action === 'complete' && (pending.pausedRemainingMs !== null || pending.expiresAt > now));
             const deletePending = pendingActions.some((pending) => pending.id === reminder.id && pending.action === 'delete' && (pending.pausedRemainingMs !== null || pending.expiresAt > now));
             const expanded = expandedReminderIds.has(reminder.id);
-            return <article className={`reminder-item${isDue ? ' due' : ''}${reminder.done ? ' completed' : ''}`} key={reminder.id}>
+            return <article id={`reminder-card-${reminder.id}`} className={`reminder-item${isDue ? ' due' : ''}${reminder.done ? ' completed' : ''}${highlightedReminderId === reminder.id ? ' notification-highlight' : ''}`} key={reminder.id}>
               <div className="priority-cell"><span className={reminder.priority <= 0 ? 'priority-high' : ''}>{reminder.priority}</span></div>
-              <div className="reminder-copy"><button className="reminder-subject" aria-expanded={expanded} aria-controls={`reminder-details-${reminder.id}`} onClick={() => toggleReminderExpanded(reminder.id)}><span>{reminder.subject}</span>{expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button></div>
-              <div className={`remaining-time${isDue ? ' due' : ''}`}>{reminder.done ? 'Complete' : isPaused ? `Paused · ${durationLabel(reminder.pausedRemainingMs ?? 0)}` : remainingLabel(reminder.dueAt, now)}</div>
+              <div className="reminder-copy"><div className="reminder-heading"><button className="reminder-subject" aria-expanded={expanded} aria-controls={`reminder-details-${reminder.id}`} onClick={() => toggleReminderExpanded(reminder.id)}><span>{reminder.subject}</span>{expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button><span className={`reminder-state ${state}`}><span aria-hidden="true" />{stateLabel}</span></div></div>
+              <div className={`remaining-time${isDue ? ' due' : ''}`}>{reminder.done ? '—' : isDue ? overdueLabel(reminder.dueAt, now) : isPaused ? durationLabel(reminder.pausedRemainingMs ?? 0) : remainingLabel(reminder.dueAt, now)}</div>
               <div className="reminder-actions"><button className="icon-action edit-action" aria-label={`Edit ${reminder.subject}`} title="Edit reminder" onClick={() => editReminder(reminder)}><Pencil size={15} /></button>{!reminder.done && <><button className="icon-action pause-action" aria-label={`${isPaused ? 'Resume' : 'Pause'} ${reminder.subject}`} title={isPaused ? 'Resume timer' : 'Pause timer'} onClick={() => togglePaused(reminder.id)}>{isPaused ? <Play size={15} /> : <Pause size={15} />}</button><button className={`icon-action complete-action${completePending ? ' confirming' : ''}`} aria-label={completePending ? `Cancel scheduled completion for ${reminder.subject}` : `Complete ${reminder.subject}`} title={completePending ? 'Cancel completion' : 'Mark complete'} onMouseEnter={() => pausePendingAction(reminder.id, 'complete')} onMouseLeave={() => resumePendingAction(reminder.id, 'complete')} onClick={(event) => requestReminderAction(reminder.id, 'complete', event.currentTarget.matches(':hover'))}><Check size={16} /></button></>}<button className={`icon-action delete-action${deletePending ? ' confirming' : ''}`} aria-label={deletePending ? `Cancel scheduled deletion for ${reminder.subject}` : `Delete ${reminder.subject}`} title={deletePending ? 'Cancel deletion' : 'Delete reminder'} onMouseEnter={() => pausePendingAction(reminder.id, 'delete')} onMouseLeave={() => resumePendingAction(reminder.id, 'delete')} onClick={(event) => requestReminderAction(reminder.id, 'delete', event.currentTarget.matches(':hover'))}><Trash2 size={16} /></button></div>
               {expanded && <div className="reminder-details" id={`reminder-details-${reminder.id}`}>{reminder.description && <RichDescriptionView value={reminder.description} allowCopy />}<div className="reminder-meta"><span><Clock3 size={12} />{reminder.mode === 'after' ? `After ${durationLabel(reminder.durationSeconds * 1000)}` : `At ${reminder.clockTime}`}</span><span>Due {clockLabel(reminder.dueAt)}</span></div></div>}
             </article>;
-          })}</div> : <div className="reminder-empty"><Clock3 size={21} /><strong>No reminders yet</strong><span>Add one here or import a saved reminder file.</span></div>}
+          })}</div> : <div className="reminder-empty"><Clock3 size={21} /><strong>{reminders.length ? `No ${reminderFilter} reminders` : 'No reminders yet'}</strong><span>{reminders.length ? 'Choose another filter to see more reminders.' : 'Add one here or import a saved reminder file.'}</span></div>}
         </section>
       </div>
+      {importPreview && <div className="import-preview-backdrop">
+        <section className="import-preview" role="dialog" aria-modal="true" aria-labelledby="import-preview-title">
+          <div className="import-preview-head"><div><h2 id="import-preview-title">Review import</h2><span>{importPreview.fileName}</span></div><button className="btn" type="button" onClick={() => setImportPreview(null)}>Close</button></div>
+          <div className="import-preview-summary"><span className="import-ready-count">{importPreview.valid.length} ready to import</span><span className={importPreview.invalidRows.length ? 'import-invalid-count has-invalid' : 'import-invalid-count'}>{importPreview.invalidRows.length} invalid</span></div>
+          {importPreview.valid.length > 0 && <div className="import-preview-list" aria-label="Reminders ready to import">{importPreview.valid.map((reminder, index) => <div className="import-preview-row" key={`${reminder.subject}-${index}`}><strong>{reminder.subject}</strong><span>Priority {reminder.priority}</span><span>{reminder.mode === 'after' ? `After ${durationLabel(reminder.durationSeconds * 1000)}` : `At ${reminder.clockTime}`}</span>{reminder.done && <span className="import-completed-tag">Completed</span>}</div>)}</div>}
+          {importPreview.invalidRows.length > 0 && <div className="import-invalid-detail"><strong>Invalid rows will be skipped</strong><span>Row{importPreview.invalidRows.length === 1 ? '' : 's'} {importPreview.invalidRows.slice(0, 12).join(', ')}{importPreview.invalidRows.length > 12 ? ` and ${importPreview.invalidRows.length - 12} more` : ''} {importPreview.invalidRows.length === 1 ? 'is' : 'are'} missing required fields or contain invalid values.</span></div>}
+          {importPreview.valid.length === 0 && importPreview.invalidRows.length === 0 && <div className="import-preview-empty">This export contains no reminders.</div>}
+          <div className="import-preview-actions"><button className="btn" type="button" onClick={() => setImportPreview(null)}>Cancel</button><button className="btn primary" type="button" disabled={!importPreview.valid.length} onClick={confirmImport}>Add {importPreview.valid.length} reminder{importPreview.valid.length === 1 ? '' : 's'}</button></div>
+        </section>
+      </div>}
       {notice && <div className="reminder-feedback" role="status">{notice}</div>}
     </section>
   );

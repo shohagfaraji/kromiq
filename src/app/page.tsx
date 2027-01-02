@@ -409,7 +409,7 @@ export default function Home() {
         <div className="footer">Kromiq scheduling engine · CP-SAT optimization · All dates use the selected calendar month</div>
         </>
         </div>
-        <div hidden={screen !== 'reminders'}><ReminderBoard onReminderDue={() => setScreen('reminders')} /></div>
+        <div hidden={screen !== 'reminders'}><ReminderBoard onReminderDue={() => setScreen('reminders')} onReminderOpen={() => setScreen('reminders')} /></div>
       </main>
     </div>
   );

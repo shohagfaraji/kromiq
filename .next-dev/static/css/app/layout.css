@@ -598,6 +598,25 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3p
 .reminder-page-head p { margin: 0; color: var(--muted); font-size: 11px; }
 .reminder-file-actions { display: flex; gap: 8px; }
 .file-input-hidden { display: none; }
+.import-preview-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(13, 27, 37, .52); backdrop-filter: blur(3px); }
+.import-preview { display: flex; width: min(580px, 100%); max-height: min(760px, 86vh); flex-direction: column; overflow: hidden; border: 1px solid #dce5eb; border-radius: 14px; color: #30495a; background: #fff; box-shadow: 0 22px 70px rgba(12, 30, 42, .24); }
+.import-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid #e7edf1; }
+.import-preview-head h2 { margin: 0; color: #20394b; font: 700 17px Manrope, sans-serif; }
+.import-preview-head span { display: block; max-width: 390px; margin-top: 4px; overflow: hidden; color: #8293a0; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.import-preview-summary { display: flex; align-items: center; gap: 8px; padding: 12px 20px 8px; }
+.import-ready-count, .import-invalid-count { padding: 5px 8px; border-radius: 6px; color: #28724c; background: #edf7f0; font-size: 10px; font-weight: 700; }
+.import-invalid-count { color: #71818d; background: #f0f3f5; }
+.import-invalid-count.has-invalid { color: #98601d; background: #fff4df; }
+.import-preview-list { min-height: 0; margin: 0 20px; overflow: auto; border: 1px solid #e6edf1; border-radius: 8px; }
+.import-preview-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 14px; padding: 10px 12px; border-bottom: 1px solid #edf1f4; font-size: 10px; }
+.import-preview-row:last-child { border-bottom: 0; }
+.import-preview-row strong { min-width: 0; overflow: hidden; color: #30495a; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.import-preview-row > span { color: #738797; white-space: nowrap; }
+.import-preview-row .import-completed-tag { color: #657581; }
+.import-invalid-detail { display: flex; flex-direction: column; gap: 4px; margin: 10px 20px 0; padding: 10px 12px; border: 1px solid #f0dfbd; border-radius: 7px; color: #88591c; background: #fff9ee; font-size: 10px; line-height: 1.45; }
+.import-invalid-detail strong { font-size: 10px; }
+.import-preview-empty { padding: 24px 20px; color: #71818d; font-size: 11px; text-align: center; }
+.import-preview-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px 18px; }
 .reminder-notice-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .notification-state { display: flex; align-items: center; gap: 8px; color: #617789; font-size: 10px; font-weight: 600; }
 .notification-state svg { color: #8299a8; }
@@ -702,6 +721,12 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3p
 .queue-due-alert span { overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .reminder-list-head { min-height: 66px; }
 .reminder-count { display: inline-grid; min-width: 20px; height: 20px; margin-left: 5px; place-items: center; border-radius: 6px; color: var(--accent-strong); background: var(--accent-soft); font: 700 10px 'DM Sans', sans-serif; vertical-align: 1px; }
+.reminder-filters { display: flex; align-items: center; gap: 5px; padding: 8px 14px; border-bottom: 1px solid #e6edf1; overflow-x: auto; }
+.reminder-filter { display: inline-flex; flex: none; align-items: center; gap: 7px; min-height: 29px; padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; color: #687d8d; background: transparent; cursor: pointer; font-size: 10px; font-weight: 600; transition: background .14s, border-color .14s, color .14s; }
+.reminder-filter:hover { color: var(--accent-strong); background: #f4f8fa; }
+.reminder-filter.selected { border-color: #d5e7ea; color: var(--accent-strong); background: #edf7f8; }
+.reminder-filter-count { display: inline-grid; min-width: 19px; height: 18px; padding: 0 4px; place-items: center; border-radius: 5px; color: #718696; background: #eef2f4; font-size: 9px; font-variant-numeric: tabular-nums; }
+.reminder-filter.selected .reminder-filter-count { color: var(--accent-strong); background: #dceff1; }
 .sort-control { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 9px; font-weight: 600; }
 .sort-control select { width: auto; min-width: 125px; min-height: 30px; padding: 5px 8px; font-size: 10px; }
 .reminder-columns { display: grid; grid-template-columns: 60px minmax(0, 1fr) minmax(88px, auto) 152px; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid #e6edf1; color: #81919e; background: #f8fafb; font-size: 9px; font-weight: 700; letter-spacing: .45px; text-transform: uppercase; }
@@ -713,14 +738,27 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3p
 .reminder-item:hover { background: #fafcfd; }
 .reminder-item.due { background: #fffaf0; box-shadow: inset 3px 0 #d69b31; }
 .reminder-item.completed { opacity: .55; }
+.reminder-item.notification-highlight { animation: reminder-notification-highlight 3s ease-out both; position: relative; z-index: 1; }
+@keyframes reminder-notification-highlight {
+  0%, 18% { outline: 2px solid rgba(22, 139, 155, .65); outline-offset: -2px; filter: drop-shadow(0 0 8px rgba(22, 139, 155, .42)); }
+  100% { outline-color: rgba(22, 139, 155, 0); outline-offset: 1px; filter: drop-shadow(0 0 0 rgba(22, 139, 155, 0)); }
+}
 .priority-cell { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid #e1e8ed; border-radius: 7px; color: #667d8e; background: #f6f8fa; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .priority-cell .priority-high { color: #b55242; }
 .reminder-copy { min-width: 0; }
+.reminder-heading { display: flex; min-width: 0; align-items: center; gap: 8px; }
 .reminder-subject { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 0; border: 0; color: #2d4558; background: transparent; cursor: pointer; font-size: 14px; font-weight: 700; text-align: left; }
+.reminder-heading .reminder-subject { flex: 1; width: auto; min-width: 0; }
 .reminder-subject > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reminder-subject:hover { color: var(--accent-strong); }
 .reminder-subject:focus-visible { border-radius: 4px; outline: 3px solid rgba(32,145,163,.18); outline-offset: 3px; }
 .reminder-subject svg { flex: none; color: #8195a2; }
+.reminder-state { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 999px; font-size: 9px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.reminder-state > span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.reminder-state.running { color: #267b62; background: #e8f5ee; }
+.reminder-state.paused { color: #64778a; background: #edf1f4; }
+.reminder-state.due { color: #a46616; background: #fff0d4; }
+.reminder-state.completed { color: #72818c; background: #edf0f2; }
 .reminder-details { grid-column: 1 / -1; min-width: 0; padding: 10px 2px 2px; border-top: 1px solid #e8eef2; animation: rise-in .18s ease-out both; }
 .reminder-details p { margin: 0 0 8px; color: #53697b; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
 .reminder-rich-content { color: #53697b; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
@@ -790,6 +828,15 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3p
   .reminder-page-head { align-items: flex-start; flex-direction: column; }
 }
 @media (max-width: 640px) {
+  .import-preview-backdrop { padding: 10px; }
+  .import-preview { max-height: 92vh; }
+  .import-preview-head { padding: 14px 14px 12px; }
+  .import-preview-summary { padding-right: 14px; padding-left: 14px; }
+  .import-preview-list { margin-right: 14px; margin-left: 14px; }
+  .import-preview-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; padding: 9px; }
+  .import-preview-row strong { grid-column: 1 / -1; }
+  .import-invalid-detail { margin-right: 14px; margin-left: 14px; }
+  .import-preview-actions { padding: 12px 14px 14px; }
   .main { width: calc(100% - 58px); margin-left: 58px; padding: 12px 9px 28px; }
   .sidebar { width: 58px; padding: 17px 6px; }
   .brand { padding-bottom: 24px; }
@@ -965,15 +1012,43 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3p
 :root[data-theme="dark"] .clock-tick:hover { border-color: #355761; color: #91dce5; background: #18333c; }
 :root[data-theme="dark"] .clock-tick.selected { border-color: #79d0dc; color: #09202a; background: #79d0dc; }
 :root[data-theme="dark"] .reminder-count { color: #8bd8e1; background: #18343c; }
+:root[data-theme="dark"] .import-preview { border-color: #2a3d4d; color: #b9c8d2; background: #142431; }
+:root[data-theme="dark"] .import-preview-head { border-bottom-color: #2a3d4d; }
+:root[data-theme="dark"] .import-preview-head h2 { color: #dce6ed; }
+:root[data-theme="dark"] .import-preview-head span { color: #8fa2b0; }
+:root[data-theme="dark"] .import-ready-count { color: #91dcb0; background: #193629; }
+:root[data-theme="dark"] .import-invalid-count { color: #a9b8c3; background: #253744; }
+:root[data-theme="dark"] .import-invalid-count.has-invalid { color: #efc36f; background: #49391e; }
+:root[data-theme="dark"] .import-preview-list { border-color: #2a3d4d; }
+:root[data-theme="dark"] .import-preview-row { border-bottom-color: #253844; }
+:root[data-theme="dark"] .import-preview-row strong { color: #dce6ed; }
+:root[data-theme="dark"] .import-preview-row > span { color: #9bacbb; }
+:root[data-theme="dark"] .import-invalid-detail { border-color: #4a3c25; color: #efc36f; background: #302718; }
+:root[data-theme="dark"] .import-preview-empty { color: #9bacbb; }
+:root[data-theme="dark"] .reminder-filters { border-bottom-color: #2c3f4d; }
+:root[data-theme="dark"] .reminder-filter { color: #a7b7c4; }
+:root[data-theme="dark"] .reminder-filter:hover { color: #91dce5; background: #1b303d; }
+:root[data-theme="dark"] .reminder-filter.selected { border-color: #355761; color: #91dce5; background: #18333c; }
+:root[data-theme="dark"] .reminder-filter-count { color: #a7b7c4; background: #253744; }
+:root[data-theme="dark"] .reminder-filter.selected .reminder-filter-count { color: #91dce5; background: #24434c; }
 :root[data-theme="dark"] .reminder-queue-notices { border-bottom-color: #2c3f4d; }
 :root[data-theme="dark"] .reminder-item { border-bottom-color: #253844; }
 :root[data-theme="dark"] .reminder-item:hover { background: #192b38; }
 :root[data-theme="dark"] .reminder-item.due { background: #302718; box-shadow: inset 3px 0 #d69b31; }
+:root[data-theme="dark"] .reminder-item.notification-highlight { animation-name: reminder-notification-highlight-dark; }
+@keyframes reminder-notification-highlight-dark {
+  0%, 18% { outline: 2px solid rgba(114, 208, 219, .75); outline-offset: -2px; filter: drop-shadow(0 0 9px rgba(114, 208, 219, .48)); }
+  100% { outline-color: rgba(114, 208, 219, 0); outline-offset: 1px; filter: drop-shadow(0 0 0 rgba(114, 208, 219, 0)); }
+}
 :root[data-theme="dark"] .priority-cell { border-color: #2d4352; color: #b2c2ce; background: #1a2c3a; }
 :root[data-theme="dark"] .priority-cell .priority-high { color: #ef9b8d; }
 :root[data-theme="dark"] .reminder-subject { color: #dce6ed; }
 :root[data-theme="dark"] .reminder-subject:hover { color: #91dce5; }
 :root[data-theme="dark"] .reminder-subject svg { color: #9bacbb; }
+:root[data-theme="dark"] .reminder-state.running { color: #8ed6ae; background: #1d3a30; }
+:root[data-theme="dark"] .reminder-state.paused { color: #b3c1cd; background: #273744; }
+:root[data-theme="dark"] .reminder-state.due { color: #efc36f; background: #49391e; }
+:root[data-theme="dark"] .reminder-state.completed { color: #a0afba; background: #263540; }
 :root[data-theme="dark"] .reminder-details { border-top-color: #2c3f4d; }
 :root[data-theme="dark"] .reminder-details p { color: #b7c5d0; }
 :root[data-theme="dark"] .reminder-rich-content { color: #b7c5d0; }
